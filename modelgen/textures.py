@@ -11,6 +11,7 @@ Arrays follow the sheet.py convention: row 0 at the top, values in 0..1.
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 
 import numpy as np
@@ -367,6 +368,149 @@ def make_tire_textures(out_dir: str | Path, *, radius: float = 0.3, width: float
 
     normal = _normal_from_height(_blur(height, passes=2), strength=6.0)
 
+    return {
+        "base_color": save_png(base, out_dir / f"{stem}_base_color.png"),
+        "normal": save_png(normal, out_dir / f"{stem}_normal.png"),
+    }
+
+
+# --- Rim atlas ----------------------------------------------------------------
+#
+# The alloy rim's atlas, painted in the same profile space as the tyre's but
+# along :meth:`modelgen.generators.rim.RimSpec.profile`: a row is an arc length
+# along that polyline (barrel → lip → dish wall → spoke → hub boss → hub face),
+# a column is the angle around the axle from straight down. Geometry carries the
+# silhouette; this carries the machining, the lug nuts, the centre cap and the
+# white marker spoke.
+#
+# Note the PNG writer stores these floats as raw bytes, which renderers then
+# decode as sRGB — so the greys below are *display* values, not linear.
+
+ALLOY_LIGHT = 0.74
+ALLOY_DARK = 0.46
+NUT_STEEL = 0.30
+CAP_DARK = 0.12
+MARKER_WHITE = 0.95
+
+
+def rim_profile_bands(profile, weights=None) -> dict[str, tuple[float, float]]:
+    """(Weighted) arc-length span of each part of the rim along ``profile`` (the
+    polyline from :meth:`RimSpec.profile`, whose segments are in a fixed order)."""
+    from modelgen.uv import profile_lengths
+
+    cum = profile_lengths(profile, weights)
+    names = ("barrel", "lip", "wall", "spoke_out", "spoke", "spoke_in", "boss", "hub")
+    return {name: (float(cum[i]), float(cum[i + 1])) for i, name in enumerate(names)}
+
+
+def make_rim_textures(out_dir: str | Path, *, profile, weights=None, spoke_count: int = 5,
+                      spoke_half_angle: float = math.pi / 15.0, hub_radius: float = 0.075,
+                      w: int = 1024, h: int = 512, stem: str = "rim") -> dict[str, Path]:
+    """Paint the rim's base-colour and normal maps into ``out_dir`` and return
+    ``{"base_color": path, "normal": path}``. Turned finish (fine concentric
+    rings) on the face, a machined groove on the lip, a darker well, a slight
+    crown down each spoke, five domed lug nuts between the spokes, a dark
+    centre cap with a bright bezel, and spoke 0 (straight up) painted white as
+    the once-per-revolution marker."""
+    from modelgen.uv import sample_profile
+
+    out_dir = Path(out_dir)
+    bands = rim_profile_bands(profile, weights)
+    p_max = bands["hub"][1]
+
+    rows = np.arange(h, dtype=np.float32)
+    cols = np.arange(w, dtype=np.float32)
+    v = 1.0 - (rows + 0.5) / h
+    p = np.abs(v - 0.5) * 2.0 * p_max
+    _, r_row = sample_profile(profile, p, weights)     # radius from the axle at each row
+    R = r_row.astype(np.float32)[:, None] * np.ones((1, w), dtype=np.float32)
+    P = p[:, None] * np.ones((1, w), dtype=np.float32)
+    theta = (cols + 0.5) / w * 2.0 * np.pi              # angle from straight down
+    step = 2.0 * np.pi / spoke_count
+    # Angular distance to the nearest spoke centre (spoke 0 is straight up, theta = pi).
+    d_spoke = np.abs(((theta - np.pi + step / 2.0) % step) - step / 2.0)
+    nearest = np.round((theta - np.pi) / step) % spoke_count
+    D = np.ones((h, 1), dtype=np.float32) * d_spoke[None, :].astype(np.float32)
+    K = np.ones((h, 1), dtype=np.float32) * nearest[None, :].astype(np.float32)
+    # Distance to the nearest lug nut, which sit between the spokes.
+    d_nut = np.abs(((theta - np.pi) % step) - step / 2.0)
+    DN = np.ones((h, 1), dtype=np.float32) * d_nut[None, :].astype(np.float32)
+
+    def band(*names) -> np.ndarray:
+        m = np.zeros((h, w), dtype=bool)
+        for name in names:
+            lo, hi = bands[name]
+            m |= (P >= lo) & (P < hi)
+        return m
+
+    rng = np.random.default_rng(11)
+    turned = _blur(rng.random((h, 1), dtype=np.float32) * np.ones((1, w), dtype=np.float32), passes=1) - 0.5
+    grain = _blur(rng.random((h, w), dtype=np.float32), passes=1) - 0.5
+
+    # --- Height (1 = highest) and colour, band by band -----------------------
+    height = np.full((h, w), 0.80, dtype=np.float32)
+    color = np.full((h, w), ALLOY_LIGHT, dtype=np.float32)
+
+    barrel = band("barrel")
+    color[barrel] = ALLOY_DARK
+    lip = band("lip")
+    groove = lip & (np.abs(P - (bands["lip"][0] + 0.004)) < 0.0012)
+    height[groove] = 0.62
+    color[lip] = ALLOY_LIGHT + 0.06 * turned[lip]
+    color[groove] = ALLOY_DARK
+    wall = band("wall")
+    color[wall] = ALLOY_DARK - 0.06
+    height[wall] = 0.7
+
+    spoke = band("spoke_out", "spoke", "spoke_in")
+    on_spoke = spoke & (D < spoke_half_angle)
+    # Lateral distance from the spoke centre line, in metres, for a soft crown.
+    lateral = R * D
+    half_w = R * spoke_half_angle
+    crown = np.clip(1.0 - (lateral / np.maximum(half_w, 1e-4)) ** 2, 0.0, 1.0)
+    height[on_spoke] = 0.80 + 0.12 * crown[on_spoke]
+    color[on_spoke] = ALLOY_LIGHT - 0.04 + 0.05 * grain[on_spoke] + 0.05 * crown[on_spoke]
+    window = spoke & ~on_spoke
+    color[window] = 0.10  # unseen: the window faces are deleted
+    height[window] = 0.5
+    marker = on_spoke & (K == 0)
+    color[marker] = MARKER_WHITE + 0.03 * grain[marker]
+
+    boss = band("boss")
+    color[boss] = ALLOY_DARK + 0.04 * grain[boss]
+    height[boss] = 0.85
+
+    hub = band("hub")
+    color[hub] = ALLOY_LIGHT - 0.03 + 0.08 * turned[hub]
+    height[hub] = 0.86
+    # Lug nuts: domed circles on the hub face, radius 9 mm at r = 0.7 * hub_radius.
+    nut_r, nut_rho = 0.7 * hub_radius, 0.009
+    d = np.sqrt((R - nut_r) ** 2 + (nut_r * DN) ** 2)
+    nut = hub & (d < nut_rho)
+    dome = np.clip(1.0 - (d / nut_rho) ** 2, 0.0, 1.0)
+    height[nut] = 0.86 + 0.14 * np.sqrt(dome[nut])
+    color[nut] = NUT_STEEL + 0.25 * dome[nut]
+    seat = hub & (d >= nut_rho) & (d < nut_rho + 0.0025)
+    height[seat] = 0.80
+    color[seat] = ALLOY_DARK
+    # Centre cap: a dark disc behind a bright bezel.
+    cap_r = 0.42 * hub_radius
+    cap = hub & (R < cap_r)
+    bezel = hub & (R >= cap_r) & (R < cap_r + 0.004)
+    color[cap] = CAP_DARK + 0.06 * (R[cap] / cap_r)
+    height[cap] = 0.78
+    color[bezel] = ALLOY_LIGHT + 0.12
+    height[bezel] = 1.0
+
+    color *= 0.9 + 0.1 * _blur(height, passes=1)
+
+    base = np.empty((h, w, 4), dtype=np.float32)
+    base[..., 0] = color * 0.99
+    base[..., 1] = color
+    base[..., 2] = color * 1.03 + 0.01  # a cool cast, so the alloy reads as aluminium not bronze
+    base[..., 3] = 1.0
+    np.clip(base, 0.0, 1.0, out=base)
+    normal = _normal_from_height(_blur(height, passes=1), strength=5.0)
     return {
         "base_color": save_png(base, out_dir / f"{stem}_base_color.png"),
         "normal": save_png(normal, out_dir / f"{stem}_normal.png"),

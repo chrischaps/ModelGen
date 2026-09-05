@@ -216,6 +216,17 @@ def parent_to(child, parent) -> None:
     bpy.ops.object.select_all(action="DESELECT")
 
 
+def set_origin(obj, point) -> None:
+    """Object > Set Origin > Origin to 3D Cursor: put ``obj``'s origin at world
+    ``point`` without moving its mesh, so an engine rotating the node turns it
+    about that pivot."""
+    ensure_object_mode()
+    select_only(obj)
+    bpy.context.scene.cursor.location = point
+    bpy.ops.object.origin_set(type="ORIGIN_CURSOR")
+    bpy.context.scene.cursor.location = (0.0, 0.0, 0.0)
+
+
 def apply_transforms(obj, *, location=False, rotation=True, scale=True) -> None:
     """Ctrl+A: bake ``obj``'s rotation/scale (and optionally location) into its
     mesh so the object rests at identity — what an engine driving the node from
@@ -257,3 +268,32 @@ def select_edges_where(obj, predicate) -> int:
     bm.select_flush_mode()
     bmesh.update_edit_mesh(obj.data)
     return count
+
+
+def select_faces_where(obj, predicate) -> int:
+    """Select the faces for which ``predicate(face)`` is true (face select mode)
+    — the artist's shift-clicking around a ring, which has no headless operator,
+    so like :func:`select_faces_by_normal` the flags are set through the
+    edit-mesh bmesh. ``face`` is a ``BMFace``. Returns the number selected."""
+    import bmesh
+
+    ensure_edit_mode(obj)
+    bpy.ops.mesh.select_mode(type="FACE")
+    deselect_all_mesh()
+    bm = bmesh.from_edit_mesh(obj.data)
+    bm.faces.ensure_lookup_table()
+    bm.normal_update()  # faces a previous operator just made may carry stale normals
+    count = 0
+    for f in bm.faces:
+        if predicate(f):
+            f.select = True
+            count += 1
+    bm.select_flush_mode()
+    bmesh.update_edit_mesh(obj.data)
+    return count
+
+
+def poke_selected_faces() -> None:
+    """Alt+P Poke: fan each selected n-gon from a new centre vertex (a cap that
+    a polar unwrap can hang on, like a tri-fan primitive cap)."""
+    bpy.ops.mesh.poke()

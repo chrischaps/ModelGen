@@ -18,9 +18,25 @@ STEER_CHILDREN = {"Stem", "Frame", "ForkL", "ForkR", "HydraulicPiston"}
 PISTON_CHILDREN = {"PistonRodL", "PistonRodR", "FrontAxle", "FrontWheel"}
 GIMBAL_CHAIN = ["GimbalYaw", "GimbalPitch", "GimbalRoll"]
 GIMBAL_ROLL_CHILDREN = {"Capsule", "Pilot"}
+# The articulated pilot (pilot.py): the script leans Spine/Neck and turns Yoke;
+# Flint's ik_two_bone on ElbowR/L keeps HandR/L on HandTargetR/L, bending toward PoleR/L.
+PILOT_CHILDREN = {"Seat", "Spine", "YokeMount"}
+SPINE_CHILDREN = {"Neck", "ShoulderR", "ShoulderL", "PoleR", "PoleL"}
+YOKE_CHILDREN = {"HandTargetR", "HandTargetL"}
+PILOT_NODE_COUNT = len(PILOT_CHILDREN) + len(SPINE_CHILDREN) + 4 + 1 + len(YOKE_CHILDREN)
+# (the "+ 4" is ElbowR/L and HandR/L; the "+ 1" is Yoke under YokeMount)
 ALL_NODES = (1 + len(ROOT_CHILDREN) + len(FOLD_CHILDREN) + 2 + len(STEER_CHILDREN)
-             + len(PISTON_CHILDREN) + (len(GIMBAL_CHAIN) - 1) + len(GIMBAL_ROLL_CHILDREN))
+             + len(PISTON_CHILDREN) + (len(GIMBAL_CHAIN) - 1) + len(GIMBAL_ROLL_CHILDREN)
+             + PILOT_NODE_COUNT)
 # (the "+ 2" is SteerHead under FrontFold and SteerPivot under SteerHead; GimbalYaw is a root child)
+
+
+def pilot_meshes(pilot):
+    return [o for o in pilot.children_recursive if o.type == "MESH"]
+
+
+def pilot_points(pilot):
+    return [o.matrix_world @ v.co for o in pilot_meshes(pilot) for v in o.data.vertices]
 
 # The numbers the shipped sidecar carried before the steering-head rework
 # (2026-09-05); everything behind the head must keep them.
@@ -54,20 +70,98 @@ class TrikeTests(unittest.TestCase):
         for parent, child in zip(GIMBAL_CHAIN, GIMBAL_CHAIN[1:]):
             self.assertEqual([c.name for c in self.objs[parent].children], [child])
         self.assertEqual({c.name for c in self.objs["GimbalRoll"].children}, GIMBAL_ROLL_CHILDREN)
+        self.assertEqual({c.name for c in self.objs["Pilot"].children}, PILOT_CHILDREN)
+        self.assertEqual({c.name for c in self.objs["Spine"].children}, SPINE_CHILDREN)
+        for side in "RL":
+            self.assertEqual([c.name for c in self.objs[f"Shoulder{side}"].children], [f"Elbow{side}"])
+            self.assertEqual([c.name for c in self.objs[f"Elbow{side}"].children], [f"Hand{side}"])
+        self.assertEqual([c.name for c in self.objs["YokeMount"].children], ["Yoke"])
+        self.assertEqual({c.name for c in self.objs["Yoke"].children}, YOKE_CHILDREN)
         self.assertEqual(len(bpy.data.objects), ALL_NODES)
 
     def test_pilot_rides_the_gimbal_inside_the_pod(self):
+        s = self.spec
         pilot = self.objs["Pilot"]
+        self.assertEqual(pilot.type, "EMPTY")
         self.assertEqual(pilot.parent.name, "GimbalRoll")
         self.assertAlmostEqual(pilot.location.length, 0.0)  # seated on the gimbal centre
-        centre = Vector(self.spec.capsule)
-        reach = max((pilot.matrix_world @ v.co - centre).length for v in pilot.data.vertices)
-        self.assertLess(reach, self.spec.capsule_radius)
+        centre = Vector(s.capsule)
+        pts = pilot_points(pilot)
+        self.assertLess(max((p - centre).length for p in pts), s.capsule_radius)
         # Forward cues (visor, hands, yoke) sit ahead of the hips: the figure faces +Y.
-        ys = [v.co.y for v in pilot.data.vertices]
+        ys = [p.y - centre.y for p in pts]
         self.assertGreater(max(ys), 0.25)
         self.assertGreater(max(ys), -min(ys))
-        self.assertEqual([m.name for m in pilot.data.materials], ["Suit", "Visor", "Yoke"])
+        mats = {m.name for o in pilot_meshes(pilot) for m in o.data.materials}
+        self.assertEqual(mats, {"Suit", "Visor", "Yoke"})
+        # Pivots where the engine expects them: each moving part's origin is its joint,
+        # the IK empties sit on the hands, and the yoke mount's Z is the column.
+        p = s.pilot
+        at = lambda name: self.objs[name].matrix_world.translation - centre  # noqa: E731
+        for name, want in (("Spine", p.hip), ("Neck", p.neck), ("ShoulderR", p.shoulder),
+                           ("ElbowR", p.elbow), ("HandR", p.hand), ("HandTargetR", p.hand),
+                           ("PoleR", p.pole), ("YokeMount", p.yoke_centre), ("Yoke", p.yoke_centre),
+                           ("ShoulderL", p.mirrored(p.shoulder)), ("HandL", p.mirrored(p.hand))):
+            self.assertAlmostEqual((at(name) - Vector(want)).length, 0.0, places=5, msg=name)
+        mount_z = self.objs["YokeMount"].matrix_world.col[2].xyz.normalized()
+        self.assertAlmostEqual((mount_z - Vector(p.yoke_axis)).length, 0.0, places=5)
+        # The segment lengths the engine reads off the rest offsets.
+        self.assertAlmostEqual(self.objs["ElbowR"].location.length, p.upper_len, places=5)
+        self.assertAlmostEqual(self.objs["HandR"].location.length, p.fore_len, places=5)
+        # The arms rest with slack, the pole hangs out and down from the elbow.
+        self.assertLess(p.upper_len + p.fore_len, 0.5)
+        self.assertLess((Vector(p.hand) - Vector(p.shoulder)).length, 0.8 * (p.upper_len + p.fore_len))
+        self.assertGreater(p.pole[0], p.elbow[0])
+        self.assertLess(p.pole[2], p.elbow[2])
+
+    def test_pilot_hands_stay_on_the_yoke(self):
+        """Across the whole steer × lean envelope the Python twin of the engine's
+        two-bone solve lands each hand on its target with the arm never within
+        3 % of straight (so the engine never has to straighten it), the elbows
+        on the pole side, and the figure inside the pod."""
+        from modelgen.generators.pilot import pose_pilot
+
+        s, p = self.spec, self.spec.pilot
+        pilot, centre = self.objs["Pilot"], Vector(s.capsule)
+        reach = p.upper_len + p.fore_len
+        worst = 0.0
+        try:
+            for steer in (-35.0, -20.0, 0.0, 20.0, 35.0):
+                for pitch in (-p.lean_fwd_max_deg, 0.0, p.lean_back_max_deg):
+                    for roll in (-p.lean_roll_max_deg, 0.0, p.lean_roll_max_deg):
+                        pose_pilot(pilot, p, steer_deg=steer, lean_pitch_deg=pitch, lean_roll_deg=roll)
+                        tag = f"steer {steer:g} pitch {pitch:g} roll {roll:g}"
+                        for side in "RL":
+                            sh = self.objs[f"Shoulder{side}"].matrix_world.translation
+                            el = self.objs[f"Elbow{side}"].matrix_world.translation
+                            hand = self.objs[f"Hand{side}"].matrix_world.translation
+                            target = self.objs[f"HandTarget{side}"].matrix_world.translation
+                            pole = self.objs[f"Pole{side}"].matrix_world.translation
+                            self.assertLess((hand - target).length, 0.003, f"{side} hand off the bar at {tag}")
+                            d = (target - sh).length
+                            worst = max(worst, d / reach)
+                            self.assertLess(d, 0.97 * reach, f"{side} arm straight at {tag}: {d / reach:.0%}")
+                            axis = (target - sh).normalized()
+                            perp = (el - sh) - axis * (el - sh).dot(axis)
+                            pole_perp = (pole - sh) - axis * (pole - sh).dot(axis)
+                            self.assertGreater(perp.dot(pole_perp), 0.0, f"{side} elbow bent the wrong way at {tag}")
+                        self.assertLess(max((q - centre).length for q in pilot_points(pilot)),
+                                        s.capsule_radius, f"pilot through the glass at {tag}")
+            # The yoke actually turns, the head looks into the turn, the torso leans.
+            pose_pilot(pilot, p, steer_deg=35.0)
+            hr = self.objs["HandTargetR"].matrix_world.translation - centre
+            self.assertGreater(hr.y, p.hand[1] + 0.03)  # right hand forward on a left turn
+            fwd = self.objs["Neck"].matrix_world.col[1].xyz
+            self.assertLess(fwd.x, -0.1)  # visor toward -X: looking left
+            pose_pilot(pilot, p, lean_pitch_deg=p.lean_back_max_deg)
+            self.assertLess(self.objs["Neck"].matrix_world.translation.y - centre.y, p.neck[1] - 0.02)
+            pose_pilot(pilot, p, lean_roll_deg=p.lean_roll_max_deg)
+            self.assertGreater(self.objs["Neck"].matrix_world.translation.x - centre.x, 0.02)
+        finally:
+            pose_pilot(pilot, p)
+        for side in "RL":
+            self.assertAlmostEqual(self.objs[f"Shoulder{side}"].rotation_quaternion.angle, 0.0, places=6)
+        print(f"\n[pilot] worst reach {worst:.0%} of the arm")
 
     def test_pod_can_be_empty(self):
         from modelgen.scene import reset_scene
@@ -106,7 +200,11 @@ class TrikeTests(unittest.TestCase):
                 # The one non-identity rest rotation: the head-tube rake about X.
                 for got, want in zip(o.rotation_euler, (rake, 0.0, 0.0)):
                     self.assertAlmostEqual(got, want, places=6)
+            elif o.name == "YokeMount":
+                pass  # carries the yoke column's tilt (checked in the pilot test)
             else:
+                if o.rotation_mode == "QUATERNION":
+                    self.assertAlmostEqual(o.rotation_quaternion.angle, 0.0, places=6, msg=o.name)
                 self.assertEqual(tuple(o.rotation_euler), (0.0, 0.0, 0.0), o.name)
             self.assertEqual(tuple(o.scale), (1.0, 1.0, 1.0), o.name)
             self.assertEqual(o.matrix_parent_inverse, o.matrix_parent_inverse.Identity(4), o.name)
@@ -129,7 +227,7 @@ class TrikeTests(unittest.TestCase):
     def test_wheel_materials_in_engine_order(self):
         for name in ("FrontWheel", "RearWheelL", "RearWheelR"):
             mats = [m.name for m in self.objs[name].data.materials]
-            self.assertEqual(mats, ["Tire", "Spoke", "SpokeMarker", "Hub"], name)
+            self.assertEqual(mats, ["Tire", "Rim", "RimMarker"], name)
 
     def test_reference_topology(self):
         expect = {"BodyRing": 384, "Capsule": 162, "FoldJoint": 32, "RearArm": 64,
@@ -401,6 +499,8 @@ class TrikeTests(unittest.TestCase):
                 self.assertIn("fn geo_rake_deg()", text)
                 self.assertIn("fn geo_front_pin_y()", text)
                 self.assertIn("fn geo_front_wheel_from_pin_z()", text)
+                self.assertIn("fn pilot_yoke_ratio()", text)
+                self.assertIn("fn pilot_lean_roll_max_deg()", text)
                 self.assertLess(text.index(RHAI_END), text.index("let x"))
                 self.assertFalse(splice_rhai(path, self.spec))  # idempotent
                 self.assertEqual(text.count("fn geo_wheel_r()"), 1)

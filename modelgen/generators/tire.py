@@ -54,6 +54,11 @@ class TireSpec:
     material_name: str = "Tire"
     texture_dir: str | None = None  # default: <repo>/output/textures
 
+    @property
+    def bead_radius(self) -> float:
+        """Radius of the bead lip's inner edge — where a rim's barrel meets the tyre."""
+        return self.radius - self.shoulder - self.sidewall - self.bead
+
 
 def build_tire(name: str = "Tire", spec: TireSpec | None = None, *, location=(0.0, 0.0, 0.0)):
     """Build one tyre at ``location`` with its axle along X and return the object

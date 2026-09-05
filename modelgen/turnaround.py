@@ -64,10 +64,12 @@ class TurnaroundResult:
 # --- Loading ---------------------------------------------------------------
 
 
-def load_source(source: str | Path):
+def load_source(source: str | Path, subject: str | None = None):
     """Bring a character into the scene from a ``.blend``, a ``.glb``/``.gltf``, or
     a generator name (``stick_figure``, ``starthing``). Returns the object to
-    frame: the armature when there is one, else the (largest) mesh."""
+    frame: ``subject`` by name when given (an empty frames its mesh children,
+    e.g. the Trike's ``Pilot``), else the armature when there is one, else the
+    (largest) mesh."""
     src = str(source)
     path = Path(src)
     if path.suffix.lower() == ".blend":
@@ -118,6 +120,10 @@ def load_source(source: str | Path):
         return PANEL_BUILDERS[key]()
     else:
         raise ValueError(f"unknown source {source!r}: give a .blend/.glb path or a generator name")
+    if subject:
+        if subject not in bpy.context.scene.objects:
+            raise ValueError(f"{source} has no object named {subject!r}")
+        return bpy.context.scene.objects[subject]
     arms = [o for o in bpy.context.scene.objects if o.type == "ARMATURE"]
     if arms:
         return arms[0]
@@ -147,12 +153,13 @@ def build_turnaround(
     out_dir: str | Path,
     stem: str | None = None,
     cell: int | None = None,
+    subject: str | None = None,
 ) -> TurnaroundResult:
     """Render ``views`` + portrait + ``poses`` (``[(clip, frame)]``) of ``source``
     and composite them into ``out_dir/<stem>_sheet.png`` (plus the individual
     panel PNGs and a ``_sheet.json`` naming every cell)."""
     out_dir = Path(out_dir)
-    subject = load_source(source)
+    subject = load_source(source, subject)
     stem = stem or (Path(str(source)).stem if Path(str(source)).suffix else str(source))
     arm = subject if subject.type == "ARMATURE" else None
     setup_studio(engine=engine)

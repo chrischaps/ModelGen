@@ -18,6 +18,8 @@ and friends), so do not rename nodes casually:
     ├── BodyRing, RearFrame (the spar from the ring out to the clevis), Clevis (two lugs straddling the crown)
     ├── GimbalYaw > GimbalPitch > GimbalRoll (empties at the pod centre)
     │   └── Capsule, Pilot (seated figure; rides the gimbal so it stays upright)
+    │       └── Seat, Spine > {Neck, ShoulderR > ElbowR > HandR, PoleR, ...L}, YokeMount > Yoke > HandTargetR/L
+    │           (pilot.py: the script leans Spine/Neck and turns Yoke; Flint's ik_two_bone keeps the hands on the bar)
     ├── FrontFold (hinge pin about X at the spar end; the whole steering assembly hangs from it)
     │   └── SteerHead (empty on the raked steer axis; rest rotation = rake about X, never animated)
     │       └── SteerPivot (empty at the head; its local Z *is* the steer axis)
@@ -27,7 +29,7 @@ and friends), so do not rename nodes casually:
     └── FoldJoint (hinge pin; its origin is the fold pivot)
         └── RearArm, RearAxle, RearWheelL, RearWheelR
 
-Every pivot node except SteerHead has an identity rest transform, so a script
+Every pivot node except SteerHead (and the pilot's YokeMount) has an identity rest transform, so a script
 may drive it with plain Euler ``set_rotation`` / ``set_position``: steering on
 SteerPivot, pogo stroke on HydraulicPiston, pod counter-rotation on the gimbal
 chain, the flip fold on FoldJoint, the front fold on FrontFold. SteerHead carries
@@ -59,7 +61,8 @@ from dataclasses import dataclass, field, replace
 
 import bpy
 
-from modelgen.generators.pilot import PilotSpec, build_pilot
+from modelgen.generators.pilot import PilotSpec, build_pilot, pilot_geometry, pose_pilot
+from modelgen.generators.rim import RimSpec, build_rim
 from modelgen.generators.tire import TireSpec, build_tire
 from modelgen.materials import MaterialSpec, make_material_from_spec
 from modelgen.scene import (
@@ -79,9 +82,8 @@ Vec3 = tuple[float, float, float]
 TRIKE_MATERIALS: dict[str, MaterialSpec] = {
     "Frame": MaterialSpec((0.8000074625015259, 0.016750197857618332, 0.0, 1.0), roughness=0.5),
     "Capsule": MaterialSpec((0.0, 0.37187299132347107, 0.8000074625015259, 1.0), roughness=0.5, alpha=0.5),
-    # (The tyre's "Tire" material is textured and lives in TireSpec.material.)
-    "Spoke": MaterialSpec((0.95, 0.72, 0.12, 1.0), roughness=0.45, metallic=0.3, double_sided=False),
-    "SpokeMarker": MaterialSpec((0.97, 0.97, 0.95, 1.0), roughness=0.45, metallic=0.3, double_sided=False),
+    # (The wheel's "Tire", "Rim" and "RimMarker" materials are textured and live in
+    # TireSpec.material and RimSpec.material / .marker.)
     "Hub": MaterialSpec((0.8, 0.82, 0.85, 1.0), roughness=0.35, metallic=0.8, double_sided=False),
 }
 
@@ -186,16 +188,11 @@ class TrikeSpec:
     # The tyre rubber (2026-09-05): profile, tread atlas and budget live in
     # TireSpec; its radius and width follow wheel_radius / wheel_width.
     tire: TireSpec = field(default_factory=TireSpec)
-
-    # Spokes + hub (the once-per-revolution marker is spoke 0, pointing up at rest).
-    spoke_count: int = 5
-    spoke_inner_radius: float = 0.07
-    spoke_outer_radius: float = 0.255
-    spoke_half_width: float = 0.195
-    spoke_thickness: float = 0.04
-    hub_radius: float = 0.085
-    hub_half_width: float = 0.205
-    hub_segments: int = 24
+    # RimSpec; its barrel radius follows the tyre's bead. The once-per-revolution
+    # marker is its spoke 0, pointing up at rest. Keep its faces within the fork
+    # rods (|x| < 0.19 at the front axle).
+    rim: RimSpec = field(default_factory=RimSpec)
+    rim_clearance: float = 0.003  # barrel tucked this far inside the bead
 
     # Rendering: smooth faces meeting under 30° (the game asset since 2026-09-04);
     # False reproduces the flat-shaded hand-built reference exactly.
@@ -469,34 +466,16 @@ def _tube_between(name, a: Vec3, b: Vec3, *, radius, spec, material="Frame"):
 
 
 def _build_wheel(name: str, location: Vec3, spec: TrikeSpec):
-    """A wheel is a tyre with five flat spokes and a hub joined into one mesh,
-    so the engine sees one node with four materials (tyre, spokes, marker, hub).
-    Built at the origin — the join is in tyre space — then moved into place."""
-    tire = build_tire(name, replace(spec.tire, radius=spec.wheel_radius, width=spec.wheel_width))
-    # Slots in the order the engine's primitive list expects.
-    for key in ("Spoke", "SpokeMarker", "Hub"):
-        tire.data.materials.append(make_material_from_spec(key, spec.materials[key]))
-
-    parts = []
-    mid = (spec.spoke_inner_radius + spec.spoke_outer_radius) / 2.0
-    span = spec.spoke_outer_radius - spec.spoke_inner_radius
-    for k in range(spec.spoke_count):
-        ang = 2.0 * math.pi * k / spec.spoke_count
-        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, -mid * math.sin(ang), mid * math.cos(ang)))
-        spoke = bpy.context.active_object
-        spoke.scale = (2.0 * spec.spoke_half_width, spec.spoke_thickness, span)
-        spoke.rotation_euler = (ang, 0.0, 0.0)
-        apply_transforms(spoke)
-        parts.append(_finish(spoke, f"{name}_spoke{k}", "SpokeMarker" if k == 0 else "Spoke", spec))
-    hub = _tube_x(f"{name}_hub", radius=spec.hub_radius, depth=2.0 * spec.hub_half_width,
-                  location=(0.0, 0.0, 0.0), spec=spec, material="Hub", segments=spec.hub_segments,
-                  cap="TRIFAN")  # a centre vertex per cap, like the reference hub
-    parts.append(hub)
+    """A wheel is a tyre and an alloy rim joined into one mesh, so the engine
+    sees one node with three materials (tyre, rim, marker spoke). Built at the
+    origin — the join is in tyre space — then moved into place."""
+    tire_spec = replace(spec.tire, radius=spec.wheel_radius, width=spec.wheel_width)
+    tire = build_tire(name, tire_spec)
+    rim = build_rim(f"{name}_rim", replace(spec.rim, radius=tire_spec.bead_radius - spec.rim_clearance))
 
     ensure_object_mode()
     bpy.ops.object.select_all(action="DESELECT")
-    for p in parts:
-        p.select_set(True)
+    rim.select_set(True)
     tire.select_set(True)
     bpy.context.view_layer.objects.active = tire
     bpy.ops.object.join()
@@ -734,7 +713,8 @@ def _build_cross_tube_front(spec: TrikeSpec):
 
 def pose_trike(root, *, pitch_deg: float = 0.0, fold_deg: float = 0.0,
                front_fold_deg: float | None = None, steer_deg: float = 0.0,
-               extended: bool = True, ground: bool = True) -> float:
+               extended: bool = True, ground: bool = True,
+               lean: tuple[float, float] = (0.0, 0.0), pilot_spec: PilotSpec | None = None) -> float:
     """Pose the built trike the way ``trick_test.rhai`` does: body pitch about X
     on the root, the rear fold on FoldJoint, the front fold on FrontFold, and
     steer about SteerPivot's local Z. When ``front_fold_deg`` is None and the
@@ -743,8 +723,12 @@ def pose_trike(root, *, pitch_deg: float = 0.0, fold_deg: float = 0.0,
     the rest head with the wheel hanging away from the body; otherwise it folds
     by ``-pitch`` and the head stands upright with the wheel tucked toward the
     body. With ``ground`` the root is then dropped so the lowest wheel touches
-    z = 0. All zeros restores the rest pose. Returns the front fold applied."""
+    z = 0. The pilot turns the yoke toward the same lock (before any swivel) and
+    leans by ``lean`` = (pitch back-positive, roll right-positive), see
+    :func:`modelgen.generators.pilot.pose_pilot`. All zeros restores the rest
+    pose. Returns the front fold applied."""
     nodes = {o.name: o for o in root.children_recursive}
+    stick = steer_deg  # the pilot's lock: the stick, not the swivelled fork
     for name in ("FoldJoint", "FrontFold", "SteerHead", "SteerPivot"):
         if name not in nodes:
             raise ValueError(f"{root.name} has no {name} to pose")
@@ -760,6 +744,8 @@ def pose_trike(root, *, pitch_deg: float = 0.0, fold_deg: float = 0.0,
     nodes["FoldJoint"].rotation_euler = (math.radians(fold_deg), 0.0, 0.0)
     nodes["FrontFold"].rotation_euler = (math.radians(front_fold_deg), 0.0, 0.0)
     nodes["SteerPivot"].rotation_euler = (0.0, 0.0, math.radians(steer_deg))
+    if "Pilot" in nodes:
+        pose_pilot(nodes["Pilot"], pilot_spec, steer_deg=stick, lean_pitch_deg=lean[0], lean_roll_deg=lean[1])
     bpy.context.view_layer.update()
     if ground:
         wheels = [nodes[n] for n in ("FrontWheel", "RearWheelL", "RearWheelR")]
@@ -819,6 +805,7 @@ def trike_geometry(spec: TrikeSpec | None = None) -> dict:
             "z": fold["z"] + rear_local["z"],
         },
         "capsule": engine(spec.capsule),
+        "pilot": pilot_geometry(spec.pilot) if spec.pilot else None,
         "track_half_width": spec.track_half_width,
     }
 
@@ -848,6 +835,17 @@ def geometry_toml(spec: TrikeSpec | None = None) -> str:
                 "steer_head", "steer_pivot", "steer_axis", "piston_rest", "fork_axis"):
         v = geo[key]
         lines += ["", f"[{key}]", f"x = {v['x']:.6f}", f"y = {v['y']:.6f}", f"z = {v['z']:.6f}"]
+    if geo["pilot"]:
+        p = geo["pilot"]
+        lines += ["", "# The pilot, Pilot-local (the Pilot node rides GimbalRoll at the pod centre).",
+                  "# Points are engine frame; the script leans Spine, turns Yoke and arms ik_two_bone.",
+                  "[pilot]"]
+        for key in ("yoke_ratio", "lean_back_max_deg", "lean_fwd_max_deg", "lean_roll_max_deg",
+                    "twist_ratio", "look_ratio", "upper_len", "fore_len"):
+            lines.append(f"{key} = {p[key]:.6f}")
+        for key in ("hip", "neck", "shoulder", "elbow", "hand", "pole", "yoke_centre", "yoke_axis"):
+            v = p[key]
+            lines.append(f"{key} = [{v['x']:.6f}, {v['y']:.6f}, {v['z']:.6f}]")
     return "\n".join(lines) + "\n"
 
 
@@ -887,11 +885,24 @@ def geometry_rhai(spec: TrikeSpec | None = None) -> str:
         ("geo_rake_deg", geo["rake_deg"]),
         ("geo_trail", geo["trail"]),
     ]
+    if geo["pilot"]:
+        p = geo["pilot"]
+        pairs += [
+            ("pilot_yoke_ratio", p["yoke_ratio"]),
+            ("pilot_lean_back_max_deg", p["lean_back_max_deg"]),
+            ("pilot_lean_fwd_max_deg", p["lean_fwd_max_deg"]),
+            ("pilot_lean_roll_max_deg", p["lean_roll_max_deg"]),
+            ("pilot_twist_ratio", p["twist_ratio"]),
+            ("pilot_look_ratio", p["look_ratio"]),
+        ]
     lines = [RHAI_BEGIN,
              "// Engine frame (Y up, +Z rear). Do not edit; regenerate from the TrikeSpec.",
              "// piston_rest and fork_axis are SteerPivot-local (SteerHead carries the rake).",
              "// front_wheel_from_pin is body-frame at rest: rotate by the front fold, then the pitch.",
-             "// Flipped rest law (wheel extended): front fold = -pitch - 2*geo_rake_deg(), steer + 180."]
+             "// Flipped rest law (wheel extended): front fold = -pitch - 2*geo_rake_deg(), steer + 180.",
+             "// Pilot (under GimbalRoll): Yoke set_rotation(0, -pilot_yoke_ratio()*steering*lock, 0);",
+             "// Spine set_rotation(pitch back+, pilot_twist_ratio()*yoke, -roll right+); Neck yaw pilot_look_ratio()*yoke;",
+             "// ElbowR/L carry ik_two_bone (target HandTargetR/L under Yoke, pole PoleR/L, tip HandR/L)."]
     lines += [f"fn {name}() {{ {value:.6f} }}" for name, value in pairs]
     lines.append(RHAI_END)
     return "\n".join(lines) + "\n"

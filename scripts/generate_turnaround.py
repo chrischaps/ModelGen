@@ -32,6 +32,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--engine", default="workbench", choices=["workbench", "eevee"])
     p.add_argument("--res", type=int, default=1024, help="per-panel render size (square)")
     p.add_argument("--stem", help="output filename stem (default: source name)")
+    p.add_argument("--subject", help="frame this object (by name) instead of the armature / largest mesh; "
+                                     "an empty frames its mesh children, e.g. the Trike's Pilot")
     p.add_argument("--out", default=str(REPO_ROOT / "output"))
     return p.parse_args(argv)
 
@@ -48,6 +50,7 @@ def main() -> None:
         resolution=args.res,
         out_dir=args.out,
         stem=args.stem,
+        subject=args.subject,
     )
     for name, path in result.panels.items():
         print(f"[modelgen] panel {name:16s} {path}")

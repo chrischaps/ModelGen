@@ -198,6 +198,20 @@ def assign_screen(obj, key: str, image_path: str | Path) -> int:
     return len(obj.data.materials) - 1
 
 
+def assign_material_to_selection(obj, mat: bpy.types.Material) -> int:
+    """Assign the material datablock ``mat`` to the faces selected in Edit mode
+    (adding a slot for it if the object has none); returns the slot index."""
+    if obj.mode != "EDIT":
+        raise RuntimeError("assign_material_to_selection requires the object in Edit mode")
+    index = next((i for i, m in enumerate(obj.data.materials) if m is mat), None)
+    if index is None:
+        obj.data.materials.append(mat)
+        index = len(obj.data.materials) - 1
+    obj.active_material_index = index
+    bpy.ops.object.material_slot_assign()
+    return index
+
+
 def assign_to_selection(obj, key: str, *, image_path: str | Path | None = None,
                         **overrides) -> int:
     """Assign a material to the faces currently selected in Edit mode — the

@@ -49,6 +49,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--front-fold", type=float, default=None, dest="front_fold",
                    help="pose FrontFold at this angle (degrees) instead of the pose's rest law; "
                         "a posed export like --steer")
+    p.add_argument("--lean", default=None, metavar="PITCH,ROLL",
+                   help="pose the pilot leaning (degrees: pitch back-positive, roll right-positive), "
+                        "e.g. 12,-15; a posed export like --steer, which also turns the pilot's yoke")
     p.add_argument("--tucked", action="store_true",
                    help="with --pose: fold by -pitch only (head upright, wheel tucked toward the "
                         "body) instead of the extended law (-pitch - 2*rake plus a 180° steer swivel)")
@@ -65,20 +68,24 @@ def main() -> None:
     root = build_trike(spec)
 
     stem = args.name
-    posed = args.steer is not None or args.pose is not None or args.front_fold is not None
+    posed = args.steer is not None or args.pose is not None or args.front_fold is not None or args.lean
     if posed:
         pitch, fold = REST_POSES[args.pose or "normal"]
+        lean = tuple(float(v) for v in args.lean.split(",")) if args.lean else (0.0, 0.0)
         # Steering is about SteerPivot's local Z (engine Y), the raked axis; the
         # folds are about X. The rest pose keeps the wheels on the ground either way.
         front_fold = pose_trike(root, pitch_deg=pitch, fold_deg=fold,
                                 front_fold_deg=args.front_fold, steer_deg=args.steer or 0.0,
-                                extended=not args.tucked, ground=args.pose is not None)
+                                extended=not args.tucked, ground=args.pose is not None,
+                                lean=lean, pilot_spec=spec.pilot)
         if args.pose:
             stem += f"_{args.pose}" + ("_tucked" if args.tucked else "")
         if args.front_fold is not None:
             stem += f"_ffold{front_fold:g}"
         if args.steer is not None:
             stem += f"_lock{args.steer:g}"
+        if args.lean:
+            stem += f"_leanP{lean[0]:g}R{lean[1]:g}"
 
     blend = save_blend(out / f"{stem}.blend")
     gltf = export_gltf(out / f"{stem}.gltf", glb=args.glb)
