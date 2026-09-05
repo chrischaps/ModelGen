@@ -1,0 +1,9 @@
+[project]
+name = "modelgen"
+version = "0.1.0"
+description = "Procedural model generation tools built on Blender's Python API"
+requires-python = ">=3.10"
+dependencies = []
+
+[tool.ruff]
+line-length = 100

@@ -1,0 +1,12 @@
+# Generated outputs (.blend, glTF, renders)
+output/
+*.blend1
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Claude Code local state and skill-eval scratch workspaces
+.claude/settings.local.json
+.claude/skills/*-workspace/

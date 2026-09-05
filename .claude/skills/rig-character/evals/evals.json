@@ -1,0 +1,20 @@
+{
+  "skill_name": "rig-character",
+  "evals": [
+    {
+      "id": 0,
+      "prompt": "I've added a new model, mosswing.glb, to the root of the project. Can you rig it with our humanoid rig and apply the base anims? I want the exported glb to play correctly in my engine.",
+      "expected_output": "A rigged output/mosswing_*.glb containing BreathingIdle, WalkCycle and FlyingLoop animations; generator/character/rig-script modules following project conventions; verification actually performed (turnaround PNG rendered and read, quaternion probe clean, no weightless verts).",
+      "files": [
+        "mosswing.glb (copy of whisperwing.glb under a new name, in an isolated repo copy)"
+      ],
+      "assertions": [
+        "exported-glb-contains-all-three-base-clips: the delivered .glb has animations named BreathingIdle, WalkCycle and FlyingLoop",
+        "quaternion-probe-clean: tools/probe_glb.py reports zero quaternion sign flips on the delivered .glb",
+        "no-weightless-vertices: every skinned vertex in the delivered .glb has joint weights summing to > 0.5 (nothing frozen at rest)",
+        "verification-render-produced-and-read: a posed turnaround PNG was rendered from the rigged result and the transcript/summary shows it was actually viewed before declaring success",
+        "project-conventions-followed: modelgen/generators/mosswing.py, modelgen/characters/mosswing.py and scripts/rig_mosswing.py all exist in the repo copy"
+      ]
+    }
+  ]
+}
