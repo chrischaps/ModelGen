@@ -159,7 +159,7 @@ class TrikeTests(unittest.TestCase):
 
     def test_rake_within_bicycle_range(self):
         geo = trike_geometry(self.spec)
-        self.assertTrue(20.0 <= geo["rake_deg"] <= 25.0, geo["rake_deg"])
+        self.assertTrue(20.0 <= geo["rake_deg"] <= 40.0, geo["rake_deg"])  # bicycle to chopper
         self.assertTrue(0.03 <= geo["trail"] <= 0.05, geo["trail"])
         a = geo["steer_axis"]
         self.assertAlmostEqual(a["x"] ** 2 + a["y"] ** 2 + a["z"] ** 2, 1.0, places=6)
@@ -181,8 +181,13 @@ class TrikeTests(unittest.TestCase):
         try:
             locked = wheel.matrix_world.translation
             moved = (locked.xy - rest.xy).length
-            self.assertLess(moved, 2.0 * s.trail, f"wheel centre swept {moved:.3f} m at lock")
-            self.assertLess(abs(locked.z - rest.z), 0.01)  # the axle barely rises or falls
+            # The centre swings on the crown offset (a chord of a 35° arc); the
+            # contact patch, a trail behind the axis, moves far less than that.
+            chord = 2.0 * s.fork_offset * math.sin(math.radians(17.5))
+            self.assertLess(moved, chord + 0.005, f"wheel centre swept {moved:.3f} m at lock")
+            # The axle, a crown offset from a raked axis, rises by offset·(1−cos lock)·sin rake.
+            rise = s.fork_offset * (1.0 - math.cos(math.radians(35.0))) * math.sin(math.radians(s.rake_deg))
+            self.assertLess(abs(locked.z - rest.z), rise + 0.002)
             # Steering about a raked axis cambers the wheel by asin(sin(steer)·sin(rake)),
             # so the inner edge of this wide flat tyre dips below the ground plane by up
             # to half the tyre width times that sine. Anything beyond that is a bug.
@@ -216,23 +221,35 @@ class TrikeTests(unittest.TestCase):
             self.assertAlmostEqual(geo["front_pin"][axis], geo["steer_head"][axis], places=6)
             self.assertAlmostEqual(geo["front_pin"][axis] + geo["front_wheel_from_pin"][axis],
                                    geo["front_wheel"][axis], places=6)
-        self.assertAlmostEqual(geo["front_wheel_from_pin"]["y"], -0.306, places=2)
-        self.assertAlmostEqual(geo["front_wheel_from_pin"]["z"], -0.205, places=2)
+        self.assertAlmostEqual(geo["front_wheel_from_pin"]["y"], -0.330, places=2)
+        self.assertAlmostEqual(geo["front_wheel_from_pin"]["z"], -0.401, places=2)
 
     # -- Front fold ------------------------------------------------------------
 
     def test_front_pin_is_low_and_behind_the_axle(self):
         s = self.spec
         dy, dz = s.front_pin_from_axle[1], s.front_pin_from_axle[2]
-        self.assertAlmostEqual(dy, -0.20, delta=0.02)  # behind the axle (Blender +Y forward)
-        self.assertAlmostEqual(dz, 0.30, delta=0.02)   # above it
-        # The crown cross-tube must clear the tyre.
-        self.assertGreaterEqual(s.fork_length, s.wheel_radius + s.tube_radius)
+        self.assertAlmostEqual(dy, -0.40, delta=0.02)  # behind the axle (Blender +Y forward)
+        self.assertAlmostEqual(dz, 0.33, delta=0.02)   # above it
+        # The crown cross-tube must clear the tyre, and the head tube's foot.
+        self.assertGreaterEqual(s.fork_length - s.head_tube_drop, s.wheel_radius + s.tube_radius)
+        self.assertGreaterEqual(s.head_tube_drop - s.head_tube_below, s.tube_radius)
+        self.assertGreater(s.head_tube_drop, s.steerer_top)
         # The clevis lugs straddle the crown and the forks; the pin spans the lugs.
         inner = s.clevis_half_width - s.rear_frame_radius
         self.assertGreater(inner, max(abs(x) for x in s.fork_x) + s.fork_radius)
         self.assertGreater(inner, s.tube_length / 2.0)
-        self.assertGreater(s.front_pin_length / 2.0, s.clevis_half_width + s.rear_frame_radius)
+        self.assertAlmostEqual(s.front_pin_length / 2.0, s.clevis_half_width + s.rear_frame_radius)
+        # The head tube is FrontFold's own mesh, raked in the mesh with the node at identity.
+        ft = self.objs["FrontFold"]
+        self.assertEqual(ft.type, "MESH")
+        pts = [ft.matrix_world @ v.co for v in ft.data.vertices]
+        top_rim = [p for p in pts if p.z > s.front_pin[2]]  # a cylinder's vertices are its two rims
+        self.assertTrue(top_rim)
+        centre = sum(top_rim, Vector()) / len(top_rim)
+        a = math.radians(s.rake_deg)
+        self.assertAlmostEqual(centre.z - s.front_pin[2], s.head_tube_above * math.cos(a), places=4)
+        self.assertAlmostEqual(centre.y - s.front_pin[1], -s.head_tube_above * math.sin(a), places=4)  # leans back
         # The spar now ends at the clevis root, the clevis reaches the pin.
         spar = self.objs["RearFrame"]
         far = max((spar.matrix_world @ v.co for v in spar.data.vertices), key=lambda p: p.y)
@@ -243,53 +260,80 @@ class TrikeTests(unittest.TestCase):
         self.assertAlmostEqual(max(xs), s.clevis_half_width + s.rear_frame_radius, places=4)
         self.assertAlmostEqual(min(xs), -(s.clevis_half_width + s.rear_frame_radius), places=4)
 
-    def test_front_fold_uprights_the_head_when_flipped(self):
+    def _check_flipped_poses(self, extended: bool):
+        """In every rest pose the head is level with the world (its rest orientation
+        or the front-to-back mirror of it), the wheel hangs the rest distance below
+        the pin, nothing in the front assembly reaches the floor, and the steer axis
+        meets the floor within the trail of the contact patch."""
         s = self.spec
         head, pin, wheel = self.objs["SteerHead"], self.objs["FrontFold"], self.objs["FrontWheel"]
         steer = self.objs["SteerPivot"]
-        rest_quat = head.matrix_world.to_quaternion()
+        rest_axis = -(steer.matrix_world.col[2].xyz).normalized()  # down the steer axis, at rest
         front_parts = [o for o in pin.children_recursive if o.type == "MESH" and o is not wheel]
+        rest_hang = Vector(s.front_wheel_from_pin)
+        for name, (pitch, fold) in REST_POSES.items():
+            applied = pose_trike(self.root, pitch_deg=pitch, fold_deg=fold, extended=extended)
+            mirrored = extended and pitch != 0.0
+            law = -pitch + (s.front_fold_extended_deg if mirrored else 0.0)
+            self.assertAlmostEqual(applied, wrap_deg(law), places=6, msg=name)
+            sign = -1.0 if mirrored else 1.0
+            # The wheel hangs the rest offset below the pin (mirrored front-to-back when extended)...
+            hang = wheel.matrix_world.translation - pin.matrix_world.translation
+            want = Vector((0.0, sign * rest_hang.y, rest_hang.z))
+            self.assertAlmostEqual((hang - want).length, 0.0, places=4, msg=name)
+            # ...the steer axis is the rest axis or its mirror...
+            axis = -(steer.matrix_world.col[2].xyz).normalized()
+            self.assertAlmostEqual((axis - Vector((0.0, sign * rest_axis.y, rest_axis.z))).length, 0.0, places=4, msg=name)
+            # ...nothing in the front assembly reaches the floor the tyre stands on...
+            floor = lowest_world_z(wheel)
+            for part in front_parts:
+                self.assertGreaterEqual(lowest_world_z(part), floor + 0.02, f"{part.name} in {name}")
+            # ...and the steer axis meets that floor a trail from the contact patch:
+            # ahead of it at rest and tucked, behind it (a pushed caster) when extended.
+            top = steer.matrix_world.translation
+            t = (floor - top.z) / axis.z
+            ahead = (top + axis * t).y - wheel.matrix_world.translation.y
+            self.assertAlmostEqual(ahead, sign * s.trail, delta=1e-3, msg=name)
+            self.assertLessEqual(abs(ahead), 0.15, name)
+        # The head stands level in every pose: its world X axis stays world X.
+        self.assertAlmostEqual(abs(head.matrix_world.col[0].xyz.normalized().x), 1.0, places=5)
+
+    def test_front_fold_extends_the_wheel_when_flipped(self):
+        s = self.spec
+        wheel = self.objs["FrontWheel"]
         try:
-            for name, (pitch, fold) in REST_POSES.items():
-                applied = pose_trike(self.root, pitch_deg=pitch, fold_deg=fold)
-                self.assertAlmostEqual(applied, wrap_deg(-pitch), places=6, msg=name)
-                # The head stands exactly as it does at rest...
-                self.assertLess(rest_quat.rotation_difference(head.matrix_world.to_quaternion()).angle, 1e-4, name)
-                # ...the wheel hangs the rest offset below the pin, in world...
-                hang = wheel.matrix_world.translation - pin.matrix_world.translation
-                self.assertAlmostEqual((hang - Vector(s.front_wheel_from_pin)).length, 0.0, places=4, msg=name)
-                # ...nothing in the front assembly reaches the floor the tyre stands on...
-                floor = lowest_world_z(wheel)
-                for part in front_parts:
-                    self.assertGreaterEqual(lowest_world_z(part), floor + 0.02, f"{part.name} in {name}")
-                # ...and the steer axis meets that floor just ahead of the contact patch.
-                axis = -(steer.matrix_world.col[2].xyz).normalized()  # down local Z
-                top = steer.matrix_world.translation
-                t = (floor - top.z) / axis.z
-                ahead = (top + axis * t).y - wheel.matrix_world.translation.y
-                self.assertGreater(ahead, 0.0, name)
-                self.assertLessEqual(ahead, 0.15, name)
-                self.assertAlmostEqual(ahead, s.trail, delta=1e-3, msg=name)
+            self._check_flipped_poses(extended=True)
         finally:
             pose_trike(self.root)
         self.assertAlmostEqual((wheel.matrix_world.translation - Vector(s.front_wheel)).length, 0.0, places=5)
         self.assertEqual(tuple(self.root.location), (0.0, 0.0, 0.0))
 
     def test_front_fold_sweep_clears_the_body(self):
+        """Along the flip's front-fold path (fold 0 → rest value while the steering
+        swivels 0 → 180°) nothing in the front assembly touches the body. The
+        wheel centre is also kept outside the pod sphere, since a vertex-distance
+        check alone can miss a tyre passing clean through it."""
         from mathutils.kdtree import KDTree
 
-        swing = [self.objs[n] for n in ("FrontWheel", "ForkL", "ForkR", "Frame")]
+        s = self.spec
+        swing = [self.objs[n] for n in ("FrontWheel", "ForkL", "ForkR", "Frame", "Stem", "FrontFold")]
         body = [self.objs[n] for n in ("RearFrame", "Clevis", "BodyRing", "Capsule")]
         body_pts = [o.matrix_world @ v.co for o in body for v in o.data.vertices]
         tree = KDTree(len(body_pts))
         for i, p in enumerate(body_pts):
             tree.insert(p, i)
         tree.balance()
+        wheel, pod = self.objs["FrontWheel"], Vector(s.capsule)
+        rest_folds = [wrap_deg(-p + s.front_fold_extended_deg) for p, _ in REST_POSES.values() if p != 0.0]
         try:
-            for fold in range(0, 160, 5):
-                pose_trike(self.root, front_fold_deg=float(fold), ground=False)
-                gap = min(tree.find(o.matrix_world @ v.co)[2] for o in swing for v in o.data.vertices)
-                self.assertGreater(gap, 0.005, f"front assembly touches the body at fold {fold}°")
+            for ff_rest in rest_folds:
+                for k in range(0, 21):
+                    t = k / 20.0
+                    pose_trike(self.root, front_fold_deg=t * ff_rest + 5.0 * (k == 20), steer_deg=t * 180.0, ground=False)
+                    gap = min(tree.find(o.matrix_world @ v.co)[2] for o in swing for v in o.data.vertices)
+                    self.assertGreater(gap, 0.02, f"front assembly touches the body at fold {t * ff_rest:.0f}°")
+                    centre_gap = (wheel.matrix_world.translation - pod).length - s.wheel_radius - s.capsule_radius
+                    self.assertGreater(centre_gap, 0.05, f"wheel enters the pod at fold {t * ff_rest:.0f}°")
         finally:
             pose_trike(self.root)
 

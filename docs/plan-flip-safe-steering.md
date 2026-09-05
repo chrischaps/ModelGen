@@ -2,12 +2,16 @@
 
 > Written 2026-09-05 after the raked steering head landed and turned out to break the
 > flipped driving poses. Companion to `prompt-steering-head-model.md`.
-> Status: **Option A chosen and built in ModelGen on 2026-09-05** (`FrontFold` hinge,
-> clevis spar, `fork_length` 0.36 rather than the 0.32 below because the crown must
-> clear the tyre; `scripts/generate_trike.py --pose flipped_fwd|flipped_back` previews).
-> With the front fold the level solver's rest pitches become −169.0° / +193.9° and the
-> pod rises to ~0.80 / 0.85 m, so `FOLD_FWD` / `FOLD_BACK` want a re-tune. The Trike
-> script side is still to do. Diagram: `flip-safe-steering-options.html`.
+> Status: **Option A chosen and built in ModelGen on 2026-09-05**, then revised the same
+> day after a look at the result: the pin and the crown overlapped, so the head gained a
+> real head tube (pin → head tube on `FrontFold` → steerer → crown), the rake went to 35°
+> (chopper) to keep the pin low, and the flipped rest law became **extended**: front fold
+> = −pitch − 2·rake plus a 180° steer swivel, the mirror of the rest head, so the wheel
+> hangs away from the body (36 cm from the pod instead of 4, flipped wheelbase ≈ upright).
+> Rest pitches −169.4° / +193.9°, pod ~0.80 / 0.85 m. Previews:
+> `scripts/generate_trike.py --pose flipped_fwd|flipped_back [--steer 35] [--tucked]`.
+> Diagrams: `flip-safe-steering-options.html` (the options) and the head-tube mock-up
+> artifact linked from the Trike hand-off (`Trike/docs/front-fold-handoff.md`).
 
 ## 1. Where we are
 

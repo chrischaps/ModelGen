@@ -47,8 +47,11 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
                    help="pose the body at one of the trick system's rest poses (pitch, rear fold, "
                         "front fold = -pitch) and drop it onto the ground; a posed export like --steer")
     p.add_argument("--front-fold", type=float, default=None, dest="front_fold",
-                   help="pose FrontFold at this angle (degrees) instead of the pose's -pitch; "
+                   help="pose FrontFold at this angle (degrees) instead of the pose's rest law; "
                         "a posed export like --steer")
+    p.add_argument("--tucked", action="store_true",
+                   help="with --pose: fold by -pitch only (head upright, wheel tucked toward the "
+                        "body) instead of the extended law (-pitch - 2*rake plus a 180° steer swivel)")
     return p.parse_args(argv)
 
 
@@ -69,9 +72,9 @@ def main() -> None:
         # folds are about X. The rest pose keeps the wheels on the ground either way.
         front_fold = pose_trike(root, pitch_deg=pitch, fold_deg=fold,
                                 front_fold_deg=args.front_fold, steer_deg=args.steer or 0.0,
-                                ground=args.pose is not None)
+                                extended=not args.tucked, ground=args.pose is not None)
         if args.pose:
-            stem += f"_{args.pose}"
+            stem += f"_{args.pose}" + ("_tucked" if args.tucked else "")
         if args.front_fold is not None:
             stem += f"_ffold{front_fold:g}"
         if args.steer is not None:
