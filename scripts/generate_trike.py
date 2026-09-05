@@ -9,18 +9,22 @@ or via tools/run_blender.ps1.
 from __future__ import annotations
 
 import argparse
-import math
 import sys
 from pathlib import Path
-
-import bpy
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from modelgen.export import export_gltf, save_blend  # noqa: E402
-from modelgen.generators.trike import TrikeSpec, build_trike, geometry_toml, splice_rhai  # noqa: E402
+from modelgen.generators.trike import (  # noqa: E402
+    REST_POSES,
+    TrikeSpec,
+    build_trike,
+    geometry_toml,
+    pose_trike,
+    splice_rhai,
+)
 from modelgen.scene import reset_scene  # noqa: E402
 
 
@@ -39,6 +43,12 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--steer", type=float, default=None,
                    help="pose SteerPivot at this steer angle (degrees) for a visual lock check; "
                         "writes <name>_lock<deg>.blend/.glb only and skips the sidecar and rhai")
+    p.add_argument("--pose", default=None, choices=sorted(REST_POSES),
+                   help="pose the body at one of the trick system's rest poses (pitch, rear fold, "
+                        "front fold = -pitch) and drop it onto the ground; a posed export like --steer")
+    p.add_argument("--front-fold", type=float, default=None, dest="front_fold",
+                   help="pose FrontFold at this angle (degrees) instead of the pose's -pitch; "
+                        "a posed export like --steer")
     return p.parse_args(argv)
 
 
@@ -49,20 +59,29 @@ def main() -> None:
 
     reset_scene()
     spec = TrikeSpec(smooth_shading=not args.flat, front_end=args.front)
-    build_trike(spec)
+    root = build_trike(spec)
 
     stem = args.name
-    if args.steer is not None:
-        # Steering is about SteerPivot's local Z (engine Y), the raked axis.
-        bpy.data.objects["SteerPivot"].rotation_euler.z = math.radians(args.steer)
-        bpy.context.view_layer.update()
-        stem = f"{args.name}_lock{args.steer:g}"
+    posed = args.steer is not None or args.pose is not None or args.front_fold is not None
+    if posed:
+        pitch, fold = REST_POSES[args.pose or "normal"]
+        # Steering is about SteerPivot's local Z (engine Y), the raked axis; the
+        # folds are about X. The rest pose keeps the wheels on the ground either way.
+        front_fold = pose_trike(root, pitch_deg=pitch, fold_deg=fold,
+                                front_fold_deg=args.front_fold, steer_deg=args.steer or 0.0,
+                                ground=args.pose is not None)
+        if args.pose:
+            stem += f"_{args.pose}"
+        if args.front_fold is not None:
+            stem += f"_ffold{front_fold:g}"
+        if args.steer is not None:
+            stem += f"_lock{args.steer:g}"
 
     blend = save_blend(out / f"{stem}.blend")
     gltf = export_gltf(out / f"{stem}.gltf", glb=args.glb)
     print(f"[modelgen] wrote {blend}")
     print(f"[modelgen] wrote {gltf}")
-    if args.steer is not None:
+    if posed:
         print("[modelgen] posed export: sidecar and rhai untouched")
         return
     sidecar = out / f"{args.name}_geometry.toml"

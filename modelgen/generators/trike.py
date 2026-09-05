@@ -15,26 +15,34 @@ the contract with ``trick_test.rhai`` (``trike__TrikeBody__FoldJoint__RearWheelL
 and friends), so do not rename nodes casually:
 
     TrikeBody (empty)
-    ├── BodyRing, RearFrame (the spar from the ring out to the steering head)
+    ├── BodyRing, RearFrame (the spar from the ring out to the clevis), Clevis (two lugs straddling the crown)
     ├── GimbalYaw > GimbalPitch > GimbalRoll (empties at the pod centre)
     │   └── Capsule, Pilot (seated figure; rides the gimbal so it stays upright)
-    ├── SteerHead (empty on the raked steer axis; rest rotation = rake about X, never animated)
-    │   └── SteerPivot (empty at the head; its local Z *is* the steer axis)
-    │       ├── Stem (head to fork crown), Frame (the crown cross-tube), ForkL, ForkR (the sleeves)
-    │       └── HydraulicPiston (empty at the front axle; slides down the fork axis)
-    │           └── PistonRodL, PistonRodR (hidden inside the forks at rest), FrontAxle, FrontWheel
+    ├── FrontFold (hinge pin about X at the spar end; the whole steering assembly hangs from it)
+    │   └── SteerHead (empty on the raked steer axis; rest rotation = rake about X, never animated)
+    │       └── SteerPivot (empty at the head; its local Z *is* the steer axis)
+    │           ├── Stem (head to fork crown), Frame (the crown cross-tube), ForkL, ForkR (the sleeves)
+    │           └── HydraulicPiston (empty at the front axle; slides down the fork axis)
+    │               └── PistonRodL, PistonRodR (hidden inside the forks at rest), FrontAxle, FrontWheel
     └── FoldJoint (hinge pin; its origin is the fold pivot)
         └── RearArm, RearAxle, RearWheelL, RearWheelR
 
-Every empty except SteerHead is a pivot with identity rest transform, so a script
+Every pivot node except SteerHead has an identity rest transform, so a script
 may drive it with plain Euler ``set_rotation`` / ``set_position``: steering on
 SteerPivot, pogo stroke on HydraulicPiston, pod counter-rotation on the gimbal
-chain, the flip fold on FoldJoint. SteerHead carries the head-tube rake as a
-static rest rotation so that ``set_rotation(SteerPivot, 0, steer, 0)`` (which
-replaces rather than composes) still turns about the raked axis. Phase 3
-(engine joints) hangs physics on the same nodes; Flint reads a joint's axis and
-anchor in the *child's* local frame, so the front-end numbers in
-:func:`trike_geometry` are emitted SteerPivot-local.
+chain, the flip fold on FoldJoint, the front fold on FrontFold. SteerHead carries
+the head-tube rake as a static rest rotation so that
+``set_rotation(SteerPivot, 0, steer, 0)`` (which replaces rather than composes)
+still turns about the raked axis. Phase 3 (engine joints) hangs physics on the
+same nodes; Flint reads a joint's axis and anchor in the *child's* local frame,
+so the front-end numbers in :func:`trike_geometry` are emitted SteerPivot-local.
+
+FrontFold (2026-09-05) exists because a flip reverses the trail of any body-fixed
+steer axis: in the flipped rest poses (body pitch −154° / +209°) the script
+counter-rotates FrontFold by ``-pitch`` (wrapped), the same law the pod gimbal
+uses, so the head is world-upright again with the same rake and trail. FrontFold
+sits *above* SteerHead, so HydraulicPiston's SteerPivot-local prismatic axis and
+anchor are untouched. :func:`pose_trike` applies those poses for previews and tests.
 
 Front-end geometry is bicycle head geometry: the steer axis leans back
 ``rake_deg`` from vertical and meets the ground ``trail`` ahead of the front
@@ -56,6 +64,7 @@ from modelgen.materials import MaterialSpec, make_material_from_spec
 from modelgen.scene import (
     apply_transforms,
     ensure_object_mode,
+    lowest_world_z,
     parent_to,
     select_only,
 )
@@ -123,7 +132,9 @@ class TrikeSpec:
     # the axis from the crown to the axle.
     rake_deg: float = 22.0
     trail: float = 0.04
-    fork_length: float = 0.45           # crown to axle, along the axis
+    fork_length: float = 0.36           # crown to axle, along the axis (was 0.45; the pin
+    #                                     sits ~0.31 above / 0.20 behind the axle, and the
+    #                                     crown clears the tyre: needs >= wheel_radius + tube_radius)
     fork_radius: float = 0.03758
     fork_x: tuple[float, float] = (-0.2170049399137497, 0.22477848827838898)  # leg centres, from the reference
     tube_radius: float = 0.04986        # crown / axle tubes
@@ -132,6 +143,13 @@ class TrikeSpec:
     hydraulic_stroke: float = 0.15     # usable travel along the fork axis, metres
     frame_anchor: Vec3 = (0.0, 0.86, 0.46)  # where the spar leaves the body ring
     rear_frame_radius: float = 0.03682
+    # Front fold (2026-09-05): the whole head hangs from a hinge pin about X at the
+    # steering head (= the spar end). The spar ends in a clevis, two lugs either side
+    # of the crown, so the fork assembly can swing through the spar's line.
+    front_pin_radius: float = 0.03
+    front_pin_length: float = 0.72      # spans both clevis lugs
+    clevis_half_width: float = 0.31     # lug centre |x|; the inner faces clear ForkR (0.262) and the crown ends (0.253)
+    clevis_reach: float = 0.22          # from the pin back along the spar to the clevis cross bar
 
     # Cross-tube head (front_end="cross_tube"), measured from the hand-built
     # reference: forks and the short frame stub all lean 15° back from vertical-
@@ -247,6 +265,39 @@ class TrikeSpec:
         """SteerPivot sits on the head (kept for older callers)."""
         return self.steer_head
 
+    # -- Front fold ----------------------------------------------------------
+
+    @property
+    def front_pin(self) -> Vec3:
+        """FrontFold's origin: the hinge about X the whole steering assembly hangs
+        from. It is the steering head itself (on the steer axis), so every head
+        derivation above still holds; the cross-tube build hinges at its frame."""
+        return self.steer_head if self.raked else self.frame
+
+    @property
+    def front_pin_from_axle(self) -> Vec3:
+        return tuple(p - a for p, a in zip(self.front_pin, self.front_axle))
+
+    @property
+    def front_wheel_from_pin(self) -> Vec3:
+        """The front wheel centre relative to the pin, body frame at rest. A script
+        rotates this by the front fold (then the body pitch) to place the wheel."""
+        return tuple(w - p for w, p in zip(self.front_wheel, self.front_pin))
+
+    @property
+    def spar_direction(self) -> Vec3:
+        """Unit vector from the ring anchor out to the pin."""
+        d = tuple(p - a for p, a in zip(self.front_pin, self.frame_anchor))
+        n = math.sqrt(sum(c * c for c in d))
+        return tuple(c / n for c in d)
+
+    @property
+    def clevis_root(self) -> Vec3:
+        """Where the spar ends and the clevis cross bar sits: ``clevis_reach``
+        back from the pin along the spar."""
+        u = self.spar_direction
+        return tuple(p - u_i * self.clevis_reach for p, u_i in zip(self.front_pin, u))
+
     @property
     def fork_crown(self) -> Vec3:
         """The crown cross-tube centre: the head pushed forward by the offset."""
@@ -281,6 +332,23 @@ class TrikeSpec:
 
 def trike_spec(**overrides) -> TrikeSpec:
     return TrikeSpec(**overrides)
+
+
+# The trick system's rest poses (engine frame, degrees): body pitch about X and
+# the rear fold. The front fold at each is -pitch wrapped, so the head stands
+# world-upright. Pitches are what trick_test.rhai's level solver gives once it
+# knows the front fold (front and rear wheels level, rear folds FOLD_FWD -120 /
+# FOLD_BACK -140); with the rigid raked head it gave -154.4 / +209.1.
+REST_POSES: dict[str, tuple[float, float]] = {
+    "normal": (0.0, 0.0),
+    "flipped_fwd": (-169.0, -120.0),
+    "flipped_back": (193.9, -140.0),
+}
+
+
+def wrap_deg(a: float) -> float:
+    """Wrap an angle into (-180, 180], as the script's pod law does."""
+    return -((-a + 180.0) % 360.0 - 180.0)
 
 
 # --- Building blocks (Add > Mesh > …, then Ctrl+A) --------------------------
@@ -449,11 +517,11 @@ def build_trike(spec: TrikeSpec | None = None, name: str = "TrikeBody"):
     _finish(capsule, "Capsule", "Capsule", spec)
     pilot = build_pilot(spec.pilot, location=spec.capsule) if spec.pilot else None
 
-    # -- Front end -------------------------------------------------------------
+    # -- Front end, hung from the front fold hinge ---------------------------
     if spec.raked:
-        head, root_front = _build_raked_front(spec)
+        front_fold, root_front = _build_raked_front(spec)
     else:
-        head, root_front = _build_cross_tube_front(spec)
+        front_fold, root_front = _build_cross_tube_front(spec)
 
     # -- Rear section, hung from the fold hinge ------------------------------
     fold = _tube_x("FoldJoint", radius=spec.fold_pin_radius, depth=spec.fold_pin_length,
@@ -472,7 +540,7 @@ def build_trike(spec: TrikeSpec | None = None, name: str = "TrikeBody"):
     wheel_r = _build_wheel("RearWheelR", at_fold((spec.track_half_width, spec.rear_wheel_y, spec.rear_wheel_z)), spec)
 
     # -- Hierarchy (a parent must be parented before its own children) ----------
-    for child in (ring, *root_front, fold, head, gimbal[0]):
+    for child in (ring, *root_front, fold, front_fold, gimbal[0]):
         parent_to(child, root)
     parent_to(gimbal[1], gimbal[0])
     parent_to(gimbal[2], gimbal[1])
@@ -493,16 +561,43 @@ def build_trike(spec: TrikeSpec | None = None, name: str = "TrikeBody"):
     return root
 
 
-def _build_raked_front(spec: TrikeSpec):
-    """The bicycle-style head. Returns ``(SteerHead, meshes to parent to the root)``."""
-    # The spar runs from the body ring out to the steering head.
-    rear_frame = _tube_between("RearFrame", spec.frame_anchor, spec.steer_head,
-                               radius=spec.rear_frame_radius, spec=spec)
+def _build_clevis(spec: TrikeSpec):
+    """The spar's end: a cross bar at the clevis root and a lug either side, out
+    to the pin, joined into one ``Clevis`` mesh (like a wheel's tyre + spokes)."""
+    w, r = spec.clevis_half_width, spec.rear_frame_radius
+    root, pin = spec.clevis_root, spec.front_pin
+    bar = _tube_x("Clevis", radius=r, depth=2.0 * (w + r), location=root, spec=spec)
+    lugs = [
+        _tube_between(f"Clevis_lug{side}", (x, root[1], root[2]), (x, pin[1], pin[2]),
+                      radius=r, spec=spec)
+        for side, x in (("L", -w), ("R", w))
+    ]
+    ensure_object_mode()
+    bpy.ops.object.select_all(action="DESELECT")
+    for lug in lugs:
+        lug.select_set(True)
+    bar.select_set(True)
+    bpy.context.view_layer.objects.active = bar
+    bpy.ops.object.join()
+    return bar
 
-    # The fork assembly is built at the origin in the head's local frame (Z up
-    # the steer axis, Y forward perpendicular to it), parented while everything
-    # is still at identity, and only then placed and raked as one piece. That
-    # leaves every node under SteerHead with an identity local rotation.
+
+def _build_raked_front(spec: TrikeSpec):
+    """The bicycle-style head on its fold hinge. Returns ``(FrontFold, meshes to
+    parent to the root)``."""
+    # The spar runs from the body ring out to the clevis, which straddles the crown.
+    rear_frame = _tube_between("RearFrame", spec.frame_anchor, spec.clevis_root,
+                               radius=spec.rear_frame_radius, spec=spec)
+    clevis = _build_clevis(spec)
+
+    # The hinge pin and the fork assembly are built at the origin in the head's
+    # local frame (Z up the steer axis, Y forward perpendicular to it), parented
+    # while everything is still at identity, and only then placed as one piece
+    # by moving the pin. That leaves every node under FrontFold with an identity
+    # local rotation (SteerHead excepted: it carries the rake) and SteerHead at
+    # an exact zero offset from the pin.
+    front_fold = _tube_x("FrontFold", radius=spec.front_pin_radius, depth=spec.front_pin_length,
+                         location=(0.0, 0.0, 0.0), spec=spec, material="Hub")
     bpy.ops.object.empty_add(type="PLAIN_AXES", location=(0.0, 0.0, 0.0))
     head = bpy.context.active_object
     head.name = "SteerHead"
@@ -530,21 +625,30 @@ def _build_raked_front(spec: TrikeSpec):
     for child in (rod_l, rod_r, front_axle, front_wheel):
         parent_to(child, piston)
     parent_to(steer, head)
-    head.location = spec.steer_head
     head.rotation_euler = (math.radians(spec.rake_deg), 0.0, 0.0)
-    bpy.context.view_layer.update()  # parenting below reads cached world matrices
-    return head, (rear_frame,)
+    bpy.context.view_layer.update()  # parent_to reads cached world matrices
+    parent_to(head, front_fold)
+    front_fold.location = spec.front_pin
+    bpy.context.view_layer.update()
+    return front_fold, (rear_frame, clevis)
 
 
 def _build_cross_tube_front(spec: TrikeSpec):
     """The 2026-09-04 front end: a vertical steer axis on the frame cross-tube,
-    forks reaching forward and down to the axle. Kept for rollback. SteerHead is
-    an identity empty here so the entity paths match the raked build."""
+    forks reaching forward and down to the axle. Kept for rollback. FrontFold and
+    SteerHead are identity empties here so the entity paths match the raked build."""
     frame = _tube_x("Frame", radius=spec.tube_radius, depth=spec.tube_length,
                     location=spec.frame, spec=spec)
-    bpy.ops.object.empty_add(type="PLAIN_AXES", location=spec.frame)
+    bpy.ops.object.empty_add(type="PLAIN_AXES", location=(0.0, 0.0, 0.0))
+    front_fold = bpy.context.active_object
+    front_fold.name = "FrontFold"
+    bpy.ops.object.empty_add(type="PLAIN_AXES", location=(0.0, 0.0, 0.0))
     head = bpy.context.active_object
     head.name = "SteerHead"
+    parent_to(head, front_fold)  # both at the origin: an exact zero local offset
+    front_fold.location = spec.frame
+    head.location = (0.0, 0.0, 0.0)
+    bpy.context.view_layer.update()
     bpy.ops.object.empty_add(type="PLAIN_AXES", location=spec.frame)
     steer = bpy.context.active_object
     steer.name = "SteerPivot"
@@ -571,7 +675,40 @@ def _build_cross_tube_front(spec: TrikeSpec):
     for child in (rod_l, rod_r, front_axle, front_wheel):
         parent_to(child, piston)
     parent_to(steer, head)
-    return head, (frame, rear_frame)
+    return front_fold, (frame, rear_frame)
+
+
+# --- Posing (previews and tests; the game script does this at runtime) ------
+
+
+def pose_trike(root, *, pitch_deg: float = 0.0, fold_deg: float = 0.0,
+               front_fold_deg: float | None = None, steer_deg: float = 0.0,
+               ground: bool = True) -> float:
+    """Pose the built trike the way ``trick_test.rhai`` does: body pitch about X
+    on the root, the rear fold on FoldJoint, the front fold on FrontFold (default
+    ``-pitch`` wrapped: the flipped-rest law that stands the head upright), and
+    steer about SteerPivot's local Z. With ``ground`` the root is then dropped so
+    the lowest wheel touches z = 0. All zeros restores the rest pose. Returns the
+    front fold applied, in degrees."""
+    nodes = {o.name: o for o in root.children_recursive}
+    for name in ("FoldJoint", "FrontFold", "SteerPivot"):
+        if name not in nodes:
+            raise ValueError(f"{root.name} has no {name} to pose")
+    if front_fold_deg is None:
+        front_fold_deg = wrap_deg(-pitch_deg)
+    root.rotation_euler = (math.radians(pitch_deg), 0.0, 0.0)
+    root.location = (0.0, 0.0, 0.0)
+    nodes["FoldJoint"].rotation_euler = (math.radians(fold_deg), 0.0, 0.0)
+    nodes["FrontFold"].rotation_euler = (math.radians(front_fold_deg), 0.0, 0.0)
+    nodes["SteerPivot"].rotation_euler = (0.0, 0.0, math.radians(steer_deg))
+    bpy.context.view_layer.update()
+    if ground:
+        wheels = [nodes[n] for n in ("FrontWheel", "RearWheelL", "RearWheelR")]
+        drop = min(lowest_world_z(w) for w in wheels)
+        if abs(drop) > 1e-6:  # the rest pose already touches; keep it exactly at the origin
+            root.location.z -= drop
+            bpy.context.view_layer.update()
+    return front_fold_deg
 
 
 # --- Geometry the game script needs ----------------------------------------
@@ -609,6 +746,12 @@ def trike_geometry(spec: TrikeSpec | None = None) -> dict:
         "wheel_radius": spec.wheel_radius,
         "wheel_deg_per_m": 360.0 / (2.0 * math.pi * spec.wheel_radius),
         "front_wheel": engine(spec.front_wheel),
+        # The front fold hinge and the wheel's rest offset from it (body frame):
+        # front_wheel == front_pin + front_wheel_from_pin at rest, and a script
+        # rotates the offset by the front fold before the body pitch, as it does
+        # rear_wheel_from_fold about fold_joint.
+        "front_pin": engine(spec.front_pin),
+        "front_wheel_from_pin": engine(spec.front_wheel_from_pin),
         "fold_joint": fold,
         "rear_wheel_from_fold": rear_local,
         "rear_wheel_rest": {
@@ -639,8 +782,10 @@ def geometry_toml(spec: TrikeSpec | None = None) -> str:
         f"fork_offset = {geo['fork_offset']:.6f}",
         f"fork_length = {geo['fork_length']:.6f}",
         "# piston_rest and fork_axis are SteerPivot-local (that frame carries the rake).",
+        "# front_wheel_from_pin is body-frame at rest: rotate it by the front fold, then the pitch.",
     ]
-    for key in ("front_wheel", "fold_joint", "rear_wheel_from_fold", "rear_wheel_rest", "capsule",
+    for key in ("front_wheel", "front_pin", "front_wheel_from_pin", "fold_joint",
+                "rear_wheel_from_fold", "rear_wheel_rest", "capsule",
                 "steer_head", "steer_pivot", "steer_axis", "piston_rest", "fork_axis"):
         v = geo[key]
         lines += ["", f"[{key}]", f"x = {v['x']:.6f}", f"y = {v['y']:.6f}", f"z = {v['z']:.6f}"]
@@ -661,6 +806,10 @@ def geometry_rhai(spec: TrikeSpec | None = None) -> str:
         ("geo_wheel_deg_per_m", geo["wheel_deg_per_m"]),
         ("geo_front_wheel_y", geo["front_wheel"]["y"]),
         ("geo_front_wheel_z", geo["front_wheel"]["z"]),
+        ("geo_front_pin_y", geo["front_pin"]["y"]),
+        ("geo_front_pin_z", geo["front_pin"]["z"]),
+        ("geo_front_wheel_from_pin_y", geo["front_wheel_from_pin"]["y"]),
+        ("geo_front_wheel_from_pin_z", geo["front_wheel_from_pin"]["z"]),
         ("geo_fold_y", geo["fold_joint"]["y"]),
         ("geo_fold_z", geo["fold_joint"]["z"]),
         ("geo_rear_from_fold_y", geo["rear_wheel_from_fold"]["y"]),
@@ -681,7 +830,8 @@ def geometry_rhai(spec: TrikeSpec | None = None) -> str:
     ]
     lines = [RHAI_BEGIN,
              "// Engine frame (Y up, +Z rear). Do not edit; regenerate from the TrikeSpec.",
-             "// piston_rest and fork_axis are SteerPivot-local (SteerHead carries the rake)."]
+             "// piston_rest and fork_axis are SteerPivot-local (SteerHead carries the rake).",
+             "// front_wheel_from_pin is body-frame at rest: rotate by the front fold, then the pitch."]
     lines += [f"fn {name}() {{ {value:.6f} }}" for name, value in pairs]
     lines.append(RHAI_END)
     return "\n".join(lines) + "\n"

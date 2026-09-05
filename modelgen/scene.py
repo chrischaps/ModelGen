@@ -229,3 +229,9 @@ def shade_smooth(obj) -> None:
     ensure_object_mode()
     select_only(obj)
     bpy.ops.object.shade_smooth()
+
+
+def lowest_world_z(obj) -> float:
+    """World Z of ``obj``'s lowest vertex (``bound_box`` is the local box, whose
+    corners drop below a rotated part's real extent)."""
+    return min((obj.matrix_world @ v.co).z for v in obj.data.vertices)

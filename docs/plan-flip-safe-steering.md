@@ -2,7 +2,12 @@
 
 > Written 2026-09-05 after the raked steering head landed and turned out to break the
 > flipped driving poses. Companion to `prompt-steering-head-model.md`.
-> Status: **options for Chris to choose between; nothing here is built yet.**
+> Status: **Option A chosen and built in ModelGen on 2026-09-05** (`FrontFold` hinge,
+> clevis spar, `fork_length` 0.36 rather than the 0.32 below because the crown must
+> clear the tyre; `scripts/generate_trike.py --pose flipped_fwd|flipped_back` previews).
+> With the front fold the level solver's rest pitches become −169.0° / +193.9° and the
+> pod rises to ~0.80 / 0.85 m, so `FOLD_FWD` / `FOLD_BACK` want a re-tune. The Trike
+> script side is still to do. Diagram: `flip-safe-steering-options.html`.
 
 ## 1. Where we are
 
