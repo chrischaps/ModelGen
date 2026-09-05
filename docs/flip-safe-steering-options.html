@@ -1,0 +1,401 @@
+<title>Flip-Safe Steering Options</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo+Narrow:wght@400;500;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap">
+<style>
+  :root {
+    --paper: #f5f3ec;
+    --paper-2: #ebe8df;
+    --ink: #23272c;
+    --ink-2: #5b6168;
+    --ink-3: #9aa0a6;
+    --rule: #cfcbc0;
+    --body: #b9b5aa;
+    --body-2: #8d897f;
+    --tyre: #2c3036;
+    --axis: #d4561c;
+    --axis-soft: rgba(212, 86, 28, 0.16);
+    --ground: #8a8577;
+    --good: #2f7d4f;
+    --good-bg: #dcefe2;
+    --warn: #a86a00;
+    --warn-bg: #f6e8c8;
+    --bad: #b0342a;
+    --bad-bg: #f4dcd8;
+    --neutral-bg: #e2e0d8;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --paper: #1c1f23;
+      --paper-2: #24282d;
+      --ink: #e8e5dc;
+      --ink-2: #b2ada2;
+      --ink-3: #7c7871;
+      --rule: #3a3f45;
+      --body: #5b6068;
+      --body-2: #80868e;
+      --tyre: #d9d6cd;
+      --axis: #f0763a;
+      --axis-soft: rgba(240, 118, 58, 0.18);
+      --ground: #8f8a7c;
+      --good: #6fcf94;
+      --good-bg: #1f3a2a;
+      --warn: #e6b04a;
+      --warn-bg: #3d3014;
+      --bad: #ee7a70;
+      --bad-bg: #44211d;
+      --neutral-bg: #31353a;
+    }
+  }
+  :root[data-theme="dark"] {
+    --paper: #1c1f23;
+    --paper-2: #24282d;
+    --ink: #e8e5dc;
+    --ink-2: #b2ada2;
+    --ink-3: #7c7871;
+    --rule: #3a3f45;
+    --body: #5b6068;
+    --body-2: #80868e;
+    --tyre: #d9d6cd;
+    --axis: #f0763a;
+    --axis-soft: rgba(240, 118, 58, 0.18);
+    --ground: #8f8a7c;
+    --good: #6fcf94;
+    --good-bg: #1f3a2a;
+    --warn: #e6b04a;
+    --warn-bg: #3d3014;
+    --bad: #ee7a70;
+    --bad-bg: #44211d;
+    --neutral-bg: #31353a;
+  }
+
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: "Source Serif 4", Georgia, "Times New Roman", serif;
+    font-size: 16px;
+    line-height: 1.5;
+  }
+  .wrap { max-width: 1160px; margin: 0 auto; padding: 40px 24px 72px; }
+  header { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; align-items: end; padding-bottom: 20px; border-bottom: 1px solid var(--rule); margin-bottom: 8px; }
+  h1 { font-family: "Archivo Narrow", "Arial Narrow", sans-serif; font-weight: 600; font-size: 40px; line-height: 1; margin: 0 0 10px; letter-spacing: -0.01em; text-wrap: balance; }
+  .eyebrow { font-family: "Archivo Narrow", "Arial Narrow", sans-serif; font-size: 13px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-2); margin-bottom: 12px; }
+  header p { margin: 0; max-width: 60ch; color: var(--ink-2); }
+  .frame { font-family: "Archivo Narrow", "Arial Narrow", sans-serif; font-size: 14px; color: var(--ink-2); display: grid; gap: 4px; }
+  .frame b { color: var(--ink); font-weight: 600; }
+  .frame span { display: inline-block; }
+  .swatch { display: inline-block; width: 22px; height: 0; border-top: 2px dashed var(--axis); vertical-align: middle; margin-right: 6px; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--axis); vertical-align: middle; margin-right: 6px; }
+  .dot.patch { background: var(--ink); }
+
+  .colhead { display: grid; grid-template-columns: 300fr 300fr 240fr 240fr; gap: 10px; font-family: "Archivo Narrow", "Arial Narrow", sans-serif; font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-3); padding: 14px 0 4px; }
+  .colhead span:nth-child(2) { grid-column: 3 / 5; }
+
+  .rows { display: grid; gap: 28px; }
+  .row { display: grid; gap: 8px; }
+  .row-head { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+  .letter { font-family: "Archivo Narrow", "Arial Narrow", sans-serif; font-weight: 600; font-size: 26px; line-height: 1; color: var(--ink); min-width: 1.2em; }
+  .name { font-family: "Archivo Narrow", "Arial Narrow", sans-serif; font-weight: 500; font-size: 20px; }
+  .tag { font-family: "Archivo Narrow", "Arial Narrow", sans-serif; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; padding: 3px 8px; border-radius: 3px; }
+  .tag.good { color: var(--good); background: var(--good-bg); }
+  .tag.warn { color: var(--warn); background: var(--warn-bg); }
+  .tag.bad  { color: var(--bad);  background: var(--bad-bg); }
+  .tag.neutral { color: var(--ink-2); background: var(--neutral-bg); }
+  .note { margin: 0; color: var(--ink-2); font-size: 15px; max-width: 78ch; }
+  .note em { font-style: italic; }
+  figure { margin: 0; overflow-x: auto; }
+  figure svg { display: block; width: 100%; min-width: 760px; height: auto; }
+  figcaption { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+  .after { margin-top: 44px; padding-top: 20px; border-top: 1px solid var(--rule); display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 28px; }
+  .after h2 { font-family: "Archivo Narrow", "Arial Narrow", sans-serif; font-weight: 600; font-size: 18px; margin: 0 0 8px; }
+  .after p, .after li { color: var(--ink-2); font-size: 15px; margin: 0; }
+  .after ul { margin: 0; padding-left: 18px; }
+  .after li + li { margin-top: 4px; }
+  code { font-family: ui-monospace, Consolas, monospace; font-size: 0.9em; background: var(--paper-2); padding: 1px 5px; border-radius: 3px; }
+
+  @media (max-width: 720px) {
+    header { grid-template-columns: 1fr; }
+    h1 { font-size: 32px; }
+  }
+</style>
+
+<div class="wrap">
+  <header>
+    <div>
+      <div class="eyebrow">ModelGen · Trike · companion to plan-flip-safe-steering.md</div>
+      <h1>Which steering survives the flip?</h1>
+      <p>Each candidate drawn to scale in its normal pose and in the flipped-forward rest pose (body pitch −154.4°), with the front wheel held on the ground. The top views show where the wheel's contact patch goes at 35° lock: a good design pivots near the patch in both poses.</p>
+    </div>
+    <div class="frame">
+      <span><b>Frame</b> side view, travel direction always to the right, front wheel radius 0.30 m, grid 0.5 m</span>
+      <span><span class="swatch"></span><b>Steer axis</b>, extended to the floor</span>
+      <span><span class="dot"></span><b>Where it meets the floor</b> &nbsp;·&nbsp; <span class="dot patch"></span><b>Contact patch</b> &nbsp;·&nbsp; the bracket between them is the trail</span>
+      <span><b>Body</b> in grey is body-fixed; flipped poses rotate it about the axle (or about the fold pin for A and B)</span>
+    </div>
+  </header>
+
+  <div class="colhead"><span>Side view · normal / flipped forward</span><span>Top view · 35° lock · normal / flipped</span></div>
+  <div class="rows" id="rows"></div>
+
+  <section class="after">
+    <div>
+      <h2>How to read the top views</h2>
+      <p>The ghost outline is the tyre footprint straight ahead. The solid one is the footprint at 35° lock, swung about the point where the steer axis meets the floor. The bicycle model yaws the trike about the paired axle assuming the single wheel pivots roughly where it touches, so the further that point is from the patch, the more the picture disagrees with the motion.</p>
+    </div>
+    <div>
+      <h2>Not drawn</h2>
+      <ul>
+        <li><b>A2</b> is the same geometry as A; it differs only in keeping the fork world-upright during wheelies and stoppies.</li>
+        <li><b>A3</b> hinges at the axle with a telescoping spar; the flipped picture matches A, the mechanism does not.</li>
+        <li><b>E</b> straightens the flipped pose to 180°, which would turn C's flipped 14 cm into 0.</li>
+        <li><b>F, G, H, J, K</b> were rejected in the plan on clearance, mechanism or scope grounds.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>Simplifications</h2>
+      <ul>
+        <li>Rear geometry is cropped; for A and B the level solver would re-solve pitch, so their flipped body angle is approximate.</li>
+        <li>Rake is taken as 22° for the fork designs. The plan quotes 57° effective rake for today's flipped head; this drawing gives about 48° from a 22° rake plus the 25.6° tilt.</li>
+        <li>Trail is measured on the floor from the patch to the axis, ahead in the travel direction. The plan's prose mixes signs; the numbers here are geometric.</li>
+      </ul>
+    </div>
+  </section>
+</div>
+
+<script>
+(function () {
+  var PITCH = -154.4;
+  var RW = 0.30;
+  var S = 150;              // px per metre
+  var LOCK = 35;
+  var deg = function (d) { return d * Math.PI / 180; };
+  var rot = function (p, d) { var c = Math.cos(deg(d)), s = Math.sin(deg(d)); return [p[0] * c - p[1] * s, p[0] * s + p[1] * c]; };
+  var add = function (a, b) { return [a[0] + b[0], a[1] + b[1]]; };
+  var sub = function (a, b) { return [a[0] - b[0], a[1] - b[1]]; };
+  var fmt = function (v) { return v.toFixed(2); };
+  var cm = function (m) { return Math.round(Math.abs(m) * 100); };
+
+  var RING = [-1.15, 0.30];
+  var RING_R = 0.33;
+  var ANCHOR = [-0.82, 0.36];
+
+  var options = [
+    {
+      letter: '—', name: 'Today: raked head', tag: 'the problem', tagClass: 'bad',
+      note: 'Head 0.39 m above the axle and 0.24 m behind. Flipped, the crown skims the floor and the axis leans hard, meeting the ground far ahead of the patch: the wheel sweeps sideways under lock.',
+      head: [-0.24, 0.389], axisGround: 0.04, spar: [ANCHOR, [-0.24, 0.389]], fork: true
+    },
+    {
+      letter: 'I', name: 'Cross-tube head (rollback)', tag: 'baseline', tagClass: 'neutral',
+      note: 'Vertical axis 0.45 m behind the patch, forks near horizontal. Low enough to clear the floor in every pose, but the pivot is a long way from the patch in both. Available today with --front cross_tube.',
+      head: [-0.45, 0.05], axisGround: -0.45, spar: [ANCHOR, [-0.45, 0.05]], fork: true
+    },
+    {
+      letter: 'D', name: 'Short raked fork', tag: 'not recommended', tagClass: 'bad',
+      note: 'Fork length 0.2 keeps the crown off the floor when flipped, but the axis still reverses: the flipped pivot lands about 0.3 m from the patch. No script changes; the original complaint survives in the flipped poses.',
+      head: [-0.06, 0.19], axisGround: 0.04, spar: [ANCHOR, [-0.06, 0.19]], fork: true
+    },
+    {
+      letter: 'A', name: 'Front fold: steering head on a hinge', tag: 'recommended', tagClass: 'good',
+      note: 'A FrontFold pin at the end of a clevis spar, 0.30 m above and 0.20 m behind the axle. During a flip the fold counter-rotates so the whole head hangs world-upright again, like the pod gimbal. Same rake, same 4 cm trail, both poses. Cost: a trick-solver re-tune.',
+      head: [-0.20, 0.30], axisGround: 0.04, pin: [-0.20, 0.30], spar: [ANCHOR, [-0.20, 0.30]], fork: true, fold: true
+    },
+    {
+      letter: 'B', name: 'Front fold plus hub-centre steering', tag: 'set aside', tagClass: 'warn',
+      note: 'A folding arm whose end is a hub housing with a vertical kingpin through the wheel centre. Zero trail everywhere, at the combined cost of A\'s scripts and C\'s modelling. Only worth it if zero trail in both poses is wanted for its own sake.',
+      pin: [-0.20, 0.30], spar: [ANCHOR, [-0.20, 0.30]], arm: [[-0.20, 0.30], [0, 0]], hub: 0.16, kingpinBody: false, fold: true
+    },
+    {
+      letter: 'C', name: 'Hub-centre on a single-sided swingarm', tag: 'fallback', tagClass: 'good',
+      note: 'Steer axis inside the wheel, Bimota Tesi style: a left-side arm from the ring to a fixed hub housing, wheel yawing about a body-vertical kingpin through its centre. Nothing can go underground and the trick solver is untouched. Flipped, the 25.6° body tilt gives 14 cm of trail. Loses the fork silhouette; pogo becomes a hinge or a strut.',
+      spar: null, arm: [ANCHOR, [0, 0]], hub: 0.16, kingpinBody: true
+    }
+  ];
+
+  // ---------- geometry ----------
+  function poseTransforms(opt, flipped) {
+    var id = function (p) { return p; };
+    if (!flipped) return { body: id, asm: id };
+    if (opt.fold) {
+      var pin = opt.pin;
+      return { body: function (p) { return add(pin, rot(sub(p, pin), PITCH)); }, asm: id };
+    }
+    var r = function (p) { return rot(p, PITCH); };
+    return { body: r, asm: r };
+  }
+
+  // axis as two body-fixed points; returns world points and floor intersection
+  function axisWorld(opt, T) {
+    var a1, a2;
+    if (opt.fork) { a1 = opt.head; a2 = [opt.axisGround, -RW]; }
+    else { a1 = [0, 0.5]; a2 = [0, -RW]; }
+    var w1 = opt.kingpinBody === false ? a1 : T.asm(a1);
+    var w2 = opt.kingpinBody === false ? a2 : T.asm(a2);
+    var d = sub(w2, w1);
+    var t = (-RW - w1[1]) / d[1];
+    var g = add(w1, [d[0] * t, d[1] * t]);
+    return { w1: w1, w2: w2, dir: d, ground: g };
+  }
+
+  // ---------- side panel ----------
+  var SW = 300, SH = 190, OX = 150, OY = 135;
+  function px(p) { return [OX + p[0] * S, OY - p[1] * S]; }
+  function pt(p) { var q = px(p); return fmt(q[0]) + ',' + fmt(q[1]); }
+
+  function sidePanel(opt, flipped, x0) {
+    var T = poseTransforms(opt, flipped);
+    var ax = axisWorld(opt, T);
+    var out = [];
+    out.push('<svg x="' + x0 + '" y="0" width="' + SW + '" height="' + SH + '" viewBox="0 0 ' + SW + ' ' + SH + '" overflow="hidden">');
+    out.push('<rect x="0" y="0" width="' + SW + '" height="' + SH + '" fill="var(--paper-2)"/>');
+    // grid 0.5 m
+    for (var gx = -1; gx <= 1; gx += 0.5) { var q = px([gx, 0]); out.push('<line x1="' + fmt(q[0]) + '" y1="0" x2="' + fmt(q[0]) + '" y2="' + SH + '" stroke="var(--rule)" stroke-width="1"/>'); }
+    for (var gy = -0.5; gy <= 1; gy += 0.5) { var q2 = px([0, gy]); out.push('<line x1="0" y1="' + fmt(q2[1]) + '" x2="' + SW + '" y2="' + fmt(q2[1]) + '" stroke="var(--rule)" stroke-width="1"/>'); }
+    // floor
+    var fy = px([0, -RW])[1];
+    out.push('<rect x="0" y="' + fmt(fy) + '" width="' + SW + '" height="' + (SH - fy) + '" fill="url(#hatch)"/>');
+    out.push('<line x1="0" y1="' + fmt(fy) + '" x2="' + SW + '" y2="' + fmt(fy) + '" stroke="var(--ground)" stroke-width="2"/>');
+
+    // body: ring + spar/arm
+    var ringC = px(T.body(RING));
+    out.push('<circle cx="' + fmt(ringC[0]) + '" cy="' + fmt(ringC[1]) + '" r="' + (RING_R * S) + '" fill="none" stroke="var(--body)" stroke-width="7"/>');
+    if (opt.spar) {
+      out.push('<polyline points="' + opt.spar.map(function (p) { return pt(T.body(p)); }).join(' ') + '" fill="none" stroke="var(--body)" stroke-width="8" stroke-linecap="round"/>');
+    }
+    if (opt.arm) {
+      // arm: for fold options it hangs from the pin (assembly frame), for C it is body-fixed
+      var Tarm = opt.fold ? T.asm : T.body;
+      out.push('<polyline points="' + opt.arm.map(function (p) { return pt(Tarm(p)); }).join(' ') + '" fill="none" stroke="var(--body-2)" stroke-width="8" stroke-linecap="round"/>');
+    }
+
+    // wheel
+    var wc = px([0, 0]);
+    out.push('<circle cx="' + fmt(wc[0]) + '" cy="' + fmt(wc[1]) + '" r="' + (RW * S - 4) + '" fill="none" stroke="var(--tyre)" stroke-width="8"/>');
+    out.push('<circle cx="' + fmt(wc[0]) + '" cy="' + fmt(wc[1]) + '" r="' + (0.17 * S) + '" fill="none" stroke="var(--ink-3)" stroke-width="1.5"/>');
+
+    // fork
+    if (opt.fork) {
+      var h = px(T.asm(opt.head));
+      out.push('<line x1="' + fmt(h[0]) + '" y1="' + fmt(h[1]) + '" x2="' + fmt(wc[0]) + '" y2="' + fmt(wc[1]) + '" stroke="var(--body-2)" stroke-width="6" stroke-linecap="round"/>');
+      out.push('<circle cx="' + fmt(h[0]) + '" cy="' + fmt(h[1]) + '" r="6" fill="var(--paper-2)" stroke="var(--ink)" stroke-width="2"/>');
+    }
+    // hub housing
+    if (opt.hub) {
+      out.push('<circle cx="' + fmt(wc[0]) + '" cy="' + fmt(wc[1]) + '" r="' + (opt.hub * S) + '" fill="var(--body-2)" stroke="var(--ink)" stroke-width="2" opacity="0.9"/>');
+    }
+    // pin (hinge symbol)
+    if (opt.pin) {
+      var pp = px(T.asm(opt.pin));
+      out.push('<circle cx="' + fmt(pp[0]) + '" cy="' + fmt(pp[1]) + '" r="8" fill="var(--paper)" stroke="var(--ink)" stroke-width="2"/>');
+      out.push('<circle cx="' + fmt(pp[0]) + '" cy="' + fmt(pp[1]) + '" r="2.5" fill="var(--ink)"/>');
+    }
+
+    // steer axis: from a bit above the upper point to the floor
+    var top = add(ax.w1, [-ax.dir[0] * 0.35, -ax.dir[1] * 0.35]);
+    // ensure we extend upward beyond the head in world y
+    if (top[1] < ax.w1[1]) top = add(ax.w1, [ax.dir[0] * 0.35, ax.dir[1] * 0.35]);
+    var A = px(top), G = px(ax.ground);
+    out.push('<line x1="' + fmt(A[0]) + '" y1="' + fmt(A[1]) + '" x2="' + fmt(G[0]) + '" y2="' + fmt(G[1]) + '" stroke="var(--axis)" stroke-width="2" stroke-dasharray="6 4"/>');
+    out.push('<circle cx="' + fmt(G[0]) + '" cy="' + fmt(G[1]) + '" r="4.5" fill="var(--axis)"/>');
+    var P = px([0, -RW]);
+    out.push('<circle cx="' + fmt(P[0]) + '" cy="' + fmt(P[1]) + '" r="4" fill="var(--ink)"/>');
+
+    // trail bracket below floor
+    var trail = ax.ground[0];
+    var by = fy + 16;
+    if (Math.abs(trail) > 0.005) {
+      out.push('<line x1="' + fmt(P[0]) + '" y1="' + fmt(fy + 4) + '" x2="' + fmt(P[0]) + '" y2="' + fmt(by + 4) + '" stroke="var(--ink-2)" stroke-width="1"/>');
+      out.push('<line x1="' + fmt(G[0]) + '" y1="' + fmt(fy + 4) + '" x2="' + fmt(G[0]) + '" y2="' + fmt(by + 4) + '" stroke="var(--ink-2)" stroke-width="1"/>');
+      out.push('<line x1="' + fmt(P[0]) + '" y1="' + fmt(by) + '" x2="' + fmt(G[0]) + '" y2="' + fmt(by) + '" stroke="var(--axis)" stroke-width="2"/>');
+    }
+    var label = Math.abs(trail) < 0.005 ? 'axis through the patch' : (cm(trail) + ' cm ' + (trail > 0 ? 'ahead' : 'behind'));
+    var lx = Math.min(Math.max((P[0] + G[0]) / 2, 50), SW - 50);
+    out.push('<text x="' + fmt(lx) + '" y="' + fmt(by + 18) + '" text-anchor="middle" font-family="Archivo Narrow, Arial Narrow, sans-serif" font-size="12" fill="var(--axis)" font-weight="600">' + label + '</text>');
+
+    // crown clearance warning
+    if (opt.fork) {
+      var hw = T.asm(opt.head);
+      var clr = hw[1] + RW;
+      if (clr < 0.12) {
+        var hp = px(hw);
+        out.push('<text x="' + fmt(hp[0] + 10) + '" y="' + fmt(hp[1] - 10) + '" font-family="Archivo Narrow, Arial Narrow, sans-serif" font-size="11" fill="var(--bad)" font-weight="600">crown ' + cm(clr) + ' cm off floor</text>');
+      }
+    }
+
+    // captions
+    out.push('<text x="10" y="18" font-family="Archivo Narrow, Arial Narrow, sans-serif" font-size="12" letter-spacing="0.08em" fill="var(--ink-2)">' + (flipped ? 'FLIPPED FORWARD · PITCH −154.4°' : 'NORMAL') + '</text>');
+    out.push('<text x="' + (SW - 10) + '" y="18" text-anchor="end" font-family="Archivo Narrow, Arial Narrow, sans-serif" font-size="12" fill="var(--ink-3)">travel →</text>');
+    out.push('</svg>');
+    return { svg: out.join(''), trail: trail };
+  }
+
+  // ---------- top panel ----------
+  var TW = 240, TH = 190, TOX = 100, TOY = 100;
+  function tpx(p) { return [TOX + p[0] * S, TOY - p[1] * S]; }
+
+  function topPanel(opt, flipped, trail, x0) {
+    var out = [];
+    out.push('<svg x="' + x0 + '" y="0" width="' + TW + '" height="' + TH + '" viewBox="0 0 ' + TW + ' ' + TH + '" overflow="hidden">');
+    out.push('<rect x="0" y="0" width="' + TW + '" height="' + TH + '" fill="var(--paper-2)"/>');
+    for (var gx = -0.5; gx <= 1; gx += 0.5) { var q = tpx([gx, 0]); out.push('<line x1="' + fmt(q[0]) + '" y1="0" x2="' + fmt(q[0]) + '" y2="' + TH + '" stroke="var(--rule)" stroke-width="1"/>'); }
+    for (var gy = -0.5; gy <= 0.5; gy += 0.5) { var q2 = tpx([0, gy]); out.push('<line x1="0" y1="' + fmt(q2[1]) + '" x2="' + TW + '" y2="' + fmt(q2[1]) + '" stroke="var(--rule)" stroke-width="1"/>'); }
+
+    // body strip (centre spar, or left arm for C)
+    var arm = opt.letter === 'C';
+    var stripY = arm ? -0.36 : 0;
+    var s1 = tpx([-0.9, stripY]), s2 = tpx([arm ? -0.05 : -0.35, stripY]);
+    out.push('<line x1="' + fmt(s1[0]) + '" y1="' + fmt(s1[1]) + '" x2="' + fmt(s2[0]) + '" y2="' + fmt(s2[1]) + '" stroke="var(--body)" stroke-width="8" stroke-linecap="round"/>');
+    if (arm) {
+      var h1 = tpx([-0.05, -0.36]), h2 = tpx([-0.05, -0.19]);
+      out.push('<line x1="' + fmt(h1[0]) + '" y1="' + fmt(h1[1]) + '" x2="' + fmt(h2[0]) + '" y2="' + fmt(h2[1]) + '" stroke="var(--body-2)" stroke-width="8" stroke-linecap="round"/>');
+    }
+
+    var L = 0.6 * S, W = 0.32 * S;
+    var P = tpx([0, 0]);
+    // ghost footprint straight ahead
+    out.push('<rect x="' + fmt(P[0] - L / 2) + '" y="' + fmt(P[1] - W / 2) + '" width="' + L + '" height="' + W + '" rx="10" fill="none" stroke="var(--ink-3)" stroke-width="1.5" stroke-dasharray="4 3"/>');
+    // pivot
+    var A = tpx([trail, 0]);
+    // arc of patch centre
+    var r = Math.abs(trail) * S;
+    if (r > 1) {
+      var ang = deg(LOCK);
+      var ex = A[0] + (P[0] - A[0]) * Math.cos(ang) - (P[1] - A[1]) * Math.sin(ang);
+      var ey = A[1] + (P[0] - A[0]) * Math.sin(ang) + (P[1] - A[1]) * Math.cos(ang);
+      out.push('<path d="M ' + fmt(P[0]) + ' ' + fmt(P[1]) + ' A ' + fmt(r) + ' ' + fmt(r) + ' 0 0 1 ' + fmt(ex) + ' ' + fmt(ey) + '" fill="none" stroke="var(--axis)" stroke-width="1.5"/>');
+    }
+    // swung footprint
+    out.push('<g transform="rotate(' + LOCK + ' ' + fmt(A[0]) + ' ' + fmt(A[1]) + ')">');
+    out.push('<rect x="' + fmt(P[0] - L / 2) + '" y="' + fmt(P[1] - W / 2) + '" width="' + L + '" height="' + W + '" rx="10" fill="var(--axis-soft)" stroke="var(--tyre)" stroke-width="2"/>');
+    out.push('<circle cx="' + fmt(P[0]) + '" cy="' + fmt(P[1]) + '" r="3.5" fill="var(--ink)"/>');
+    out.push('</g>');
+    out.push('<circle cx="' + fmt(A[0]) + '" cy="' + fmt(A[1]) + '" r="4.5" fill="var(--axis)"/>');
+
+    var shift = Math.abs(trail) * Math.sin(deg(LOCK));
+    var msg = shift < 0.03 ? 'pivots in place' : 'patch swings ' + cm(shift) + ' cm sideways';
+    out.push('<text x="10" y="18" font-family="Archivo Narrow, Arial Narrow, sans-serif" font-size="12" letter-spacing="0.08em" fill="var(--ink-2)">' + (flipped ? 'FLIPPED' : 'NORMAL') + ' · 35° LOCK</text>');
+    out.push('<text x="' + (TW - 10) + '" y="' + (TH - 10) + '" text-anchor="end" font-family="Archivo Narrow, Arial Narrow, sans-serif" font-size="12" font-weight="600" fill="' + (shift < 0.03 ? 'var(--good)' : (shift < 0.12 ? 'var(--warn)' : 'var(--bad)')) + '">' + msg + '</text>');
+    out.push('</svg>');
+    return out.join('');
+  }
+
+  // ---------- assemble ----------
+  var rows = document.getElementById('rows');
+  var defs = '<defs><pattern id="hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="8" stroke="var(--ground)" stroke-width="1" opacity="0.45"/></pattern></defs>';
+  var totalW = SW + 10 + SW + 10 + TW + 10 + TW;
+
+  options.forEach(function (opt, i) {
+    var n = sidePanel(opt, false, 0);
+    var f = sidePanel(opt, true, SW + 10);
+    var tn = topPanel(opt, false, n.trail, 2 * SW + 20);
+    var tf = topPanel(opt, true, f.trail, 2 * SW + 30 + TW);
+    var svg = '<svg viewBox="0 0 ' + totalW + ' ' + SH + '" role="img" aria-label="Option ' + opt.letter + ', ' + opt.name + ': side views normal and flipped, and top views at 35 degrees lock">' + (i === 0 ? defs : '') + n.svg + f.svg + tn + tf + '</svg>';
+    var row = document.createElement('div');
+    row.className = 'row';
+    row.innerHTML =
+      '<div class="row-head"><span class="letter">' + opt.letter + '</span><span class="name">' + opt.name + '</span><span class="tag ' + opt.tagClass + '">' + opt.tag + '</span></div>' +
+      '<figure>' + svg + '<figcaption>' + opt.name + '</figcaption></figure>' +
+      '<p class="note">' + opt.note + '</p>';
+    rows.appendChild(row);
+  });
+})();
+</script>
