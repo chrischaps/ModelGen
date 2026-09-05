@@ -235,3 +235,25 @@ def lowest_world_z(obj) -> float:
     """World Z of ``obj``'s lowest vertex (``bound_box`` is the local box, whose
     corners drop below a rotated part's real extent)."""
     return min((obj.matrix_world @ v.co).z for v in obj.data.vertices)
+
+
+def select_edges_where(obj, predicate) -> int:
+    """Select the edges for which ``predicate(edge)`` is true (edge select mode) —
+    the artist's Alt+click on an edge loop, which has no headless operator, so as
+    in :func:`select_faces_by_normal` we set the selection flags through the
+    edit-mesh bmesh. ``edge`` is a ``BMEdge``. Returns the number selected."""
+    import bmesh
+
+    ensure_edit_mode(obj)
+    bpy.ops.mesh.select_mode(type="EDGE")
+    deselect_all_mesh()
+    bm = bmesh.from_edit_mesh(obj.data)
+    bm.edges.ensure_lookup_table()
+    count = 0
+    for e in bm.edges:
+        if predicate(e):
+            e.select = True
+            count += 1
+    bm.select_flush_mode()
+    bmesh.update_edit_mesh(obj.data)
+    return count

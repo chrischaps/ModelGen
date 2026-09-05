@@ -105,6 +105,49 @@ def make_material_from_spec(name: str, spec: MaterialSpec) -> bpy.types.Material
     return mat
 
 
+def make_textured_material(name: str, spec: MaterialSpec, base_color: str | Path,
+                           normal: str | Path | None = None) -> bpy.types.Material:
+    """A Principled material called ``name`` whose base colour comes from the
+    image at ``base_color`` (and, optionally, whose normals come from the
+    tangent-space map at ``normal``). ``spec`` still sets roughness / metallic /
+    alpha / sidedness; its colour is only the viewport-display stand-in, since the
+    exported base-colour *factor* stays white so the painted texture shows as
+    painted. glTF carries both images embedded (``baseColorTexture`` and
+    ``normalTexture``), which is what the game engine reads."""
+    mat = make_material_from_spec(name, spec)
+    bsdf = _principled(mat)
+    nodes, links = mat.node_tree.nodes, mat.node_tree.links
+    bsdf.inputs["Base Color"].default_value = (1.0, 1.0, 1.0, 1.0)
+    bsdf.inputs["Emission Strength"].default_value = 0.0
+
+    def image_node(node_name: str, path: str | Path, *, colorspace: str) -> bpy.types.ShaderNode:
+        path = Path(path).resolve()
+        if not path.exists():
+            raise FileNotFoundError(path)
+        node = nodes.get(node_name)
+        if node is None:
+            node = nodes.new("ShaderNodeTexImage")
+            node.name = node_name
+        node.image = bpy.data.images.load(str(path), check_existing=True)
+        node.image.colorspace_settings.name = colorspace
+        return node
+
+    color = image_node("BaseColorTexture", base_color, colorspace="sRGB")
+    color.location = (bsdf.location.x - 400, bsdf.location.y + 100)
+    links.new(color.outputs["Color"], bsdf.inputs["Base Color"])
+    if normal is not None:
+        tex = image_node("NormalTexture", normal, colorspace="Non-Color")
+        tex.location = (bsdf.location.x - 600, bsdf.location.y - 300)
+        nmap = nodes.get("NormalMap")
+        if nmap is None:
+            nmap = nodes.new("ShaderNodeNormalMap")
+            nmap.name = "NormalMap"
+        nmap.location = (bsdf.location.x - 300, bsdf.location.y - 300)
+        links.new(tex.outputs["Color"], nmap.inputs["Color"])
+        links.new(nmap.outputs["Normal"], bsdf.inputs["Normal"])
+    return mat
+
+
 def make_screen_material(key: str, image_path: str | Path) -> bpy.types.Material:
     """Emissive image-texture material named ``Screen_<key>`` on UV coordinates.
 

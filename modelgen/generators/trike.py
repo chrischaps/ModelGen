@@ -55,11 +55,12 @@ Project policy: prefer ``bpy.ops`` over raw mesh data (see CLAUDE.md).
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import bpy
 
 from modelgen.generators.pilot import PilotSpec, build_pilot
+from modelgen.generators.tire import TireSpec, build_tire
 from modelgen.materials import MaterialSpec, make_material_from_spec
 from modelgen.scene import (
     apply_transforms,
@@ -78,7 +79,7 @@ Vec3 = tuple[float, float, float]
 TRIKE_MATERIALS: dict[str, MaterialSpec] = {
     "Frame": MaterialSpec((0.8000074625015259, 0.016750197857618332, 0.0, 1.0), roughness=0.5),
     "Capsule": MaterialSpec((0.0, 0.37187299132347107, 0.8000074625015259, 1.0), roughness=0.5, alpha=0.5),
-    "Tire": MaterialSpec((0.0, 0.0, 0.0, 1.0), roughness=0.5),
+    # (The tyre's "Tire" material is textured and lives in TireSpec.material.)
     "Spoke": MaterialSpec((0.95, 0.72, 0.12, 1.0), roughness=0.45, metallic=0.3, double_sided=False),
     "SpokeMarker": MaterialSpec((0.97, 0.97, 0.95, 1.0), roughness=0.45, metallic=0.3, double_sided=False),
     "Hub": MaterialSpec((0.8, 0.82, 0.85, 1.0), roughness=0.35, metallic=0.8, double_sided=False),
@@ -101,7 +102,7 @@ class TrikeSpec:
     # Wheels (all three share one tyre): axle along X.
     wheel_radius: float = 0.3
     wheel_width: float = 0.32055
-    wheel_segments: int = 16
+    wheel_segments: int = 16  # tube sides; the tyre itself has its own TireSpec.segments
     front_wheel: Vec3 = (0.0, 1.4878756999969482, 0.29999998211860657)
     front_axle: Vec3 = (0.0, 1.4878753423690796, 0.30000001192092896)
 
@@ -181,6 +182,10 @@ class TrikeSpec:
     # The seated pilot inside the pod (None for an empty pod). Its joints are in
     # the pod's frame, so it lands on the gimbal with an identity transform.
     pilot: PilotSpec | None = field(default_factory=PilotSpec)
+
+    # The tyre rubber (2026-09-05): profile, tread atlas and budget live in
+    # TireSpec; its radius and width follow wheel_radius / wheel_width.
+    tire: TireSpec = field(default_factory=TireSpec)
 
     # Spokes + hub (the once-per-revolution marker is spoke 0, pointing up at rest).
     spoke_count: int = 5
@@ -467,8 +472,7 @@ def _build_wheel(name: str, location: Vec3, spec: TrikeSpec):
     """A wheel is a tyre with five flat spokes and a hub joined into one mesh,
     so the engine sees one node with four materials (tyre, spokes, marker, hub).
     Built at the origin — the join is in tyre space — then moved into place."""
-    tire = _tube_x(name, radius=spec.wheel_radius, depth=spec.wheel_width,
-                   location=(0.0, 0.0, 0.0), spec=spec, material="Tire")
+    tire = build_tire(name, replace(spec.tire, radius=spec.wheel_radius, width=spec.wheel_width))
     # Slots in the order the engine's primitive list expects.
     for key in ("Spoke", "SpokeMarker", "Hub"):
         tire.data.materials.append(make_material_from_spec(key, spec.materials[key]))

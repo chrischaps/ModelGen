@@ -213,3 +213,161 @@ def generate_textures(out_dir: str | Path) -> dict[str, Path]:
     paths keyed like :data:`TEXTURE_BUILDERS` (and ``Screen_<key>`` materials)."""
     out_dir = Path(out_dir)
     return {key: fn(out_dir / f"{key}.png") for key, fn in TEXTURE_BUILDERS.items()}
+
+
+# --- Tyre atlas ---------------------------------------------------------------
+#
+# One tiling atlas for a whole tyre, painted in *profile space*: a column is an
+# angle around the axle (so the image wraps seamlessly left-to-right and the tread
+# repeats ``repeats`` times around), a row is a position along the tyre's profile
+# from one rim centre, out over the sidewall and shoulder, across the tread and
+# back down the other side. :mod:`modelgen.generators.tire` unwraps the mesh the
+# same way, so the two agree by construction.
+
+RUBBER = 0.048
+RUBBER_GROOVE = 0.012
+RIM_METAL = 0.17
+
+
+def tire_profile_bands(radius: float, width: float, shoulder: float, sidewall: float,
+                       bead: float) -> dict[str, tuple[float, float]]:
+    """Where each part of the tyre lies along the profile coordinate ``p`` (metres
+    from the tread centre, mirrored on both sides): tread → shoulder → sidewall →
+    bead lip → rim disc. ``p`` runs to ``width/2 + radius`` at the rim centre."""
+    half = width / 2.0
+    tread = half - shoulder
+    return {
+        "tread": (0.0, tread),
+        "shoulder": (tread, half + shoulder),
+        "sidewall": (half + shoulder, half + shoulder + sidewall),
+        "bead": (half + shoulder + sidewall, half + shoulder + sidewall + bead),
+        "rim": (half + shoulder + sidewall + bead, half + radius),
+    }
+
+
+def _blur(arr: np.ndarray, passes: int = 2) -> np.ndarray:
+    """A small separable box blur; columns wrap (the image tiles in U)."""
+    out = arr
+    for _ in range(passes):
+        out = (out + np.roll(out, 1, axis=1) + np.roll(out, -1, axis=1)) / 3.0
+        rows = np.pad(out, ((1, 1), (0, 0)), mode="edge")
+        out = (rows[:-2] + rows[1:-1] + rows[2:]) / 3.0
+    return out
+
+
+def _normal_from_height(height: np.ndarray, strength: float) -> np.ndarray:
+    """Tangent-space normal map (OpenGL / glTF convention: +X toward +U, +Y toward
+    +V) from a height field whose rows run top-to-bottom (V decreasing)."""
+    gx = (np.roll(height, -1, axis=1) - np.roll(height, 1, axis=1)) / 2.0
+    rows = np.pad(height, ((1, 1), (0, 0)), mode="edge")
+    gy_down = (rows[2:] - rows[:-2]) / 2.0  # slope toward larger row index = -V
+    nx, ny, nz = -gx * strength, gy_down * strength, np.ones_like(height)
+    length = np.sqrt(nx * nx + ny * ny + nz * nz)
+    out = np.empty(height.shape + (4,), dtype=np.float32)
+    out[..., 0] = nx / length * 0.5 + 0.5
+    out[..., 1] = ny / length * 0.5 + 0.5
+    out[..., 2] = nz / length * 0.5 + 0.5
+    out[..., 3] = 1.0
+    return out
+
+
+def make_tire_textures(out_dir: str | Path, *, radius: float = 0.3, width: float = 0.32055,
+                       shoulder: float = 0.035, sidewall: float = 0.05, bead: float = 0.008,
+                       repeats: int = 32, w: int = 1024, h: int = 512,
+                       stem: str = "tire") -> dict[str, Path]:
+    """Paint the tyre's base-colour and normal maps into ``out_dir`` and return
+    ``{"base_color": path, "normal": path}``. Directional tread: two pairs of
+    circumferential grooves and chevron lugs that run over the shoulder, a
+    rim-protector rib and a dashed lettering band on the sidewall, a bead crease,
+    and a dark brushed rim disc inside it."""
+    out_dir = Path(out_dir)
+    bands = tire_profile_bands(radius, width, shoulder, sidewall, bead)
+    p_max = width / 2.0 + radius
+
+    rows = np.arange(h, dtype=np.float32)
+    cols = np.arange(w, dtype=np.float32)
+    v = 1.0 - (rows + 0.5) / h                       # V of each row (row 0 is the top)
+    p = np.abs(v - 0.5) * 2.0 * p_max                 # profile distance from the tread centre
+    P = p[:, None] * np.ones((1, w), dtype=np.float32)
+    u = (cols + 0.5) / w
+    block = (u * repeats) % 1.0                        # position within one tread block
+    B = np.ones((h, 1), dtype=np.float32) * block[None, :]
+
+    def band(name: str) -> np.ndarray:
+        lo, hi = bands[name]
+        return (P >= lo) & (P < hi)
+
+    tread_hi = bands["tread"][1]
+    shoulder_hi = bands["shoulder"][1]
+    rubber = band("tread") | band("shoulder") | band("sidewall")
+
+    # --- Height field (1 = tread top) ----------------------------------------
+    height = np.full((h, w), 0.86, dtype=np.float32)
+    height[band("tread") | band("shoulder")] = 1.0
+    height[band("sidewall")] = 0.88
+    height[band("bead")] = 0.55
+    height[band("rim")] = 0.80
+
+    groove = np.zeros((h, w), dtype=bool)
+    # Circumferential grooves: a wide pair beside the centre rib, a narrow pair outboard.
+    for centre, half_w in ((0.032, 0.0045), (0.092, 0.0030)):
+        groove |= (np.abs(P - centre) < half_w) & band("tread")
+    # Chevron lugs: one lateral groove per block, sweeping half a block across the
+    # outer rib and on over the shoulder (both sides mirror, so they meet as a V).
+    lug_lo = 0.036
+    sweep = (P - lug_lo) / (shoulder_hi - lug_lo) * 0.5
+    lateral = np.abs(((B - sweep) % 1.0) - 0.5) < 0.045
+    groove |= lateral & (P >= lug_lo) & (P < shoulder_hi - 0.004)
+    # …and a finer sipe between each pair of lugs, outer rib only.
+    fine = (np.abs(((B - sweep) % 1.0)) < 0.018) & (P >= 0.045) & (P < tread_hi - 0.01)
+    # Fine sipes on the centre rib.
+    sipe = (np.abs(B - 0.5) < 0.02) & (P < 0.022)
+    height[groove] = 0.0
+    height[sipe] = 0.7
+    height[fine] = 0.6
+
+    rib = (P >= bands["sidewall"][0] + 0.006) & (P < bands["sidewall"][0] + 0.018)
+    height[rib] = 0.96
+    # Lettering: two dashed arcs on the sidewall, upper- and lower-case rhythm.
+    letters_v = (P >= bands["sidewall"][0] + 0.026) & (P < bands["sidewall"][0] + 0.042)
+    dash = ((u * 48) % 1.0 < 0.62)[None, :]
+    arc = ((u > 0.04) & (u < 0.46)) | ((u > 0.54) & (u < 0.96))
+    letters = letters_v & dash & arc[None, :]
+    height[letters] = 0.93
+    lip = (P >= bands["rim"][0]) & (P < bands["rim"][0] + 0.010)
+    height[lip] = 0.92
+
+    # --- Colour --------------------------------------------------------------
+    rng = np.random.default_rng(7)
+    grain = _blur(rng.random((h, w), dtype=np.float32), passes=1) - 0.5
+    color = np.full((h, w), RUBBER, dtype=np.float32)
+    color[groove] = RUBBER_GROOVE
+    color[sipe] = RUBBER * 0.7
+    color[fine] = RUBBER * 0.6
+    color[rib] = RUBBER * 1.5
+    color[letters] = RUBBER * 2.1
+    color[band("bead")] = RUBBER * 0.5
+    brushed = rng.random((1, w), dtype=np.float32) * np.ones((h, 1), dtype=np.float32)  # radial streaks
+    rim = band("rim")
+    color[rim] = RIM_METAL * (0.85 + 0.3 * brushed[rim])
+    color[lip] = RIM_METAL * 1.6
+    # Slight tone variation on the rubber and a little cavity darkening in grooves.
+    color[rubber] *= 1.0 + 0.16 * grain[rubber]
+    color *= 0.75 + 0.25 * _blur(height, passes=1)
+
+    base = np.empty((h, w, 4), dtype=np.float32)
+    base[..., 0] = color
+    base[..., 1] = color
+    base[..., 2] = color * 1.03 + 0.002  # a cold cast keeps the black from reading as brown
+    base[..., 3] = 1.0
+    # Rim: a hint of warm steel instead of neutral.
+    base[rim, 0] = color[rim] * 1.04
+    base[rim, 2] = color[rim] * 0.98
+    np.clip(base, 0.0, 1.0, out=base)
+
+    normal = _normal_from_height(_blur(height, passes=2), strength=6.0)
+
+    return {
+        "base_color": save_png(base, out_dir / f"{stem}_base_color.png"),
+        "normal": save_png(normal, out_dir / f"{stem}_normal.png"),
+    }
