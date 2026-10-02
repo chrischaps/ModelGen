@@ -20,6 +20,9 @@ exports glTF for use in engines (e.g. Flint).
 .\tools\run_blender.ps1 scripts\generate_stick_figure.py -- --rig --idle   # + looping breathing idle
 .\tools\run_blender.ps1 scripts\generate_breathing_idle.py -- --frames 96 --depth 1.0
 # -> builds + rigs + animates; or animate an existing rig:  -- --blend output\stickfigure.blend
+.\tools\run_blender.ps1 scripts\generate_build_strip.py -- stick_figure
+# -> records the build verb by verb; chosen steps side by side, new geometry in orange
+.\tools\run_blender.ps1 scripts\generate_build_strip.py -- rim --view right --list   # just the verb log
 .\tools\run_blender.ps1 tests\run_tests.py                    # tests run inside Blender
 ```
 
@@ -45,6 +48,8 @@ modelgen/            package (importable from inside Blender)
                      setup_studio(), render_view(); set_pose() shows a keyed clip at a frame
   sheet.py           numpy + bpy.data.images compositing: layout_rows(), compose(), save_png()
   turnaround.py      build_turnaround(source, views, poses, ...) -> one model-sheet PNG + json
+  history.py         BuildHistory().record(generator_module): a mesh snapshot after every
+                     artist verb; new_faces(i) = what step i made; place(i) shows a step
   generators/cube.py build_cube() via bpy.ops.mesh.primitive_cube_add
   generators/stick_figure.py build_stick_figure() — box modelling from a single cube
 scripts/             entrypoints run via `blender --background --python`
@@ -69,6 +74,16 @@ Travelling clips key its location (`key_sampled_loop(..., wrap=False)` so the la
 key is one stride on, `make_cyclic(action, offset_bones=("root",))` so the cycle
 repeats with offset). The exported glTF holds one cycle; the engine loops it and
 accumulates the root's translation.
+
+## Recording a build
+A generator is a sequence of artist verbs, and `modelgen.history` can play it back.
+`with BuildHistory().record(module) as h: module.build_thing()` wraps the verbs the
+generator module imported (and restores them on exit), keeping a snapshot of the mesh
+after each one with its selection. `h.summary()` is the verb log; `h.new_faces(i)` is the
+geometry step *i* created or moved (by face centre: extrude reuses old face indices);
+`h.place(i)` puts a step in the scene in clay with that geometry in Blender's selection
+orange. Generators get this for free as long as they import their verbs by name from
+`modelgen.scene`, which is also what keeps them readable.
 
 ## Adding a generator
 1. Create `modelgen/generators/<thing>.py` with `build_<thing>(...)` composed of
