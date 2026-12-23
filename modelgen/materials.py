@@ -106,7 +106,8 @@ def make_material_from_spec(name: str, spec: MaterialSpec) -> bpy.types.Material
 
 
 def make_textured_material(name: str, spec: MaterialSpec, base_color: str | Path,
-                           normal: str | Path | None = None) -> bpy.types.Material:
+                           normal: str | Path | None = None,
+                           metallic_roughness: str | Path | None = None) -> bpy.types.Material:
     """A Principled material called ``name`` whose base colour comes from the
     image at ``base_color`` (and, optionally, whose normals come from the
     tangent-space map at ``normal``). ``spec`` still sets roughness / metallic /
@@ -145,6 +146,20 @@ def make_textured_material(name: str, spec: MaterialSpec, base_color: str | Path
         nmap.location = (bsdf.location.x - 300, bsdf.location.y - 300)
         links.new(tex.outputs["Color"], nmap.inputs["Color"])
         links.new(nmap.outputs["Normal"], bsdf.inputs["Normal"])
+    if metallic_roughness is not None:
+        # glTF's packing: roughness in green, metallic in blue. One image
+        # through Separate Color is what the exporter recognises as a
+        # ``metallicRoughnessTexture``; the factors must then be 1.
+        tex = image_node("MetallicRoughnessTexture", metallic_roughness, colorspace="Non-Color")
+        tex.location = (bsdf.location.x - 600, bsdf.location.y - 50)
+        split = nodes.get("SeparateMetallicRoughness")
+        if split is None:
+            split = nodes.new("ShaderNodeSeparateColor")
+            split.name = "SeparateMetallicRoughness"
+        split.location = (bsdf.location.x - 300, bsdf.location.y - 50)
+        links.new(tex.outputs["Color"], split.inputs[0])
+        links.new(split.outputs[1], bsdf.inputs["Roughness"])
+        links.new(split.outputs[2], bsdf.inputs["Metallic"])
     return mat
 
 

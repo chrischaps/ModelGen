@@ -24,6 +24,7 @@ from modelgen.preview import (
     restore_state,
     set_pose,
     setup_studio,
+    show_lod,
 )
 from modelgen.scene import reset_scene
 
@@ -35,6 +36,16 @@ KNOWN_CLIPS = {
     "BreathingIdle": "modelgen.animations.breathing_idle:build_breathing_idle",
     "FlyingLoop": "modelgen.animations.flying_loop:build_flying_loop",
 }
+
+
+def _humanoid_details(source: str) -> dict:
+    from modelgen.generators.humanoid import humanoid_details, humanoid_preset
+
+    return humanoid_details(humanoid_preset(source.partition(":")[2] or "default"))
+
+
+# Close-ups a generator source offers for its own sheet: name -> (view, Bounds).
+SOURCE_DETAILS = {"humanoid": _humanoid_details}
 
 
 def ensure_clip(arm, clip: str) -> bool:
@@ -88,6 +99,12 @@ def load_source(source: str | Path, subject: str | None = None):
         reset_scene()
         obj = build_stick_figure()
         return rig_humanoid(obj, stick_figure_joints(stick_figure_proportions()))
+    elif src == "humanoid" or src.startswith("humanoid:"):
+        from modelgen.generators.humanoid import build_humanoid, humanoid_preset, rig_humanoid_figure
+
+        reset_scene()
+        spec = humanoid_preset(src.partition(":")[2] or "default")
+        return rig_humanoid_figure(build_humanoid(spec), spec)
     elif src == "starthing":
         from modelgen.characters.starthing import rig_starthing
         from modelgen.generators.starthing import build_starthing
@@ -154,13 +171,28 @@ def build_turnaround(
     stem: str | None = None,
     cell: int | None = None,
     subject: str | None = None,
+    details=None,
+    lod: int = 0,
 ) -> TurnaroundResult:
     """Render ``views`` + portrait + ``poses`` (``[(clip, frame)]``) of ``source``
     and composite them into ``out_dir/<stem>_sheet.png`` (plus the individual
-    panel PNGs and a ``_sheet.json`` naming every cell)."""
+    panel PNGs and a ``_sheet.json`` naming every cell).
+
+    ``details`` adds close-ups: ``{name: (view, Bounds)}``, each rendered from
+    ``view`` framed on that box — a hand from above, a foot from the side. For a
+    generator that knows its own anatomy, ``details=None`` uses what it offers
+    (see :data:`SOURCE_DETAILS`); pass ``{}`` for none. Of a source that
+    carries levels of detail (meshes named ``..._LOD<n>``) only ``lod`` is
+    rendered."""
     out_dir = Path(out_dir)
     subject = load_source(source, subject)
-    stem = stem or (Path(str(source)).stem if Path(str(source)).suffix else str(source))
+    show_lod(lod)
+    if details is None:
+        offer = SOURCE_DETAILS.get(str(source).split(":")[0])
+        details = offer(str(source)) if offer else {}
+    # ("humanoid:hero" names a preset; on Windows a colon in a file name opens an
+    # alternate data stream instead, and the panels vanish into it.)
+    stem = stem or (Path(str(source)).stem if Path(str(source)).suffix else str(source).replace(":", "_"))
     arm = subject if subject.type == "ARMATURE" else None
     setup_studio(engine=engine)
     res = (resolution, resolution)
@@ -184,6 +216,10 @@ def build_turnaround(
         if portrait:
             cam = frame_view(subject, "portrait", margin=0.25)
             panels["portrait"] = render_view(cam, out_dir / f"{stem}_portrait.png", resolution=res)
+            remove_object(cam)
+        for name, (view, box) in details.items():
+            cam = frame_view(subject, view, bounds=box, margin=0.2, distance=3.0, name=f"Cam_{name}")
+            panels[name] = render_view(cam, out_dir / f"{stem}_{name}.png", resolution=res)
             remove_object(cam)
         for clip, frame in poses:
             name = f"{clip}_{frame}"

@@ -18,6 +18,11 @@ exports glTF for use in engines (e.g. Flint).
 # -> box-modelled figure: one cube, extruded limbs, Mirror + Subdivision modifiers
 .\tools\run_blender.ps1 scripts\generate_stick_figure.py -- --rig   # + humanoid armature
 .\tools\run_blender.ps1 scripts\generate_stick_figure.py -- --rig --idle   # + looping breathing idle
+.\tools\run_blender.ps1 scripts\generate_humanoid.py -- --preset hero
+# -> a game-ready character: output\hero.glb (3 LODs, 52 bones, idle + walk, one baked
+#    2048 atlas) + hero.blend + hero_textures\; the file is checked before the script exits
+.\tools\run_blender.ps1 scripts\generate_turnaround.py -- humanoid:stylized --pose WalkCycle:9
+# -> model sheet of a preset (default, hero, stylized, stocky, slender) with close-ups
 .\tools\run_blender.ps1 scripts\generate_breathing_idle.py -- --frames 96 --depth 1.0
 # -> builds + rigs + animates; or animate an existing rig:  -- --blend output\stickfigure.blend
 .\tools\run_blender.ps1 scripts\generate_build_strip.py -- stick_figure
@@ -32,8 +37,27 @@ modelgen/            package (importable from inside Blender)
   scene.py           reset_scene(), select_only(), edit-mode vocabulary:
                      select_faces_by_normal(), extrude_faces(), scale_selection(),
                      bevel_edges(), add_modifier(), shade_smooth()
-  export.py          save_blend(), export_gltf()
-  rigging.py         optional step: build_humanoid_armature(), attach_armature(), rig_humanoid()
+                     lofting: extrude_to() / fit_selection() (extrude, then scale and move
+                     to a measured box), round_selection(), grab() (proportional edit),
+                     save_selection() / select_saved(), bridge_selected_loops(),
+                     extrude_along_normals(), mark_seam(), join_objects()
+  export.py          save_blend(), export_gltf(extras=True writes custom properties)
+  rigging.py         optional step: build_humanoid_armature(), attach_armature(), rig_humanoid();
+                     HUMANOID_FULL_BONES adds fingers and toes; bind_rigidly(),
+                     limit_influences() (4 bones a vertex, weights summing to 1)
+  uv.py              unwrap_profile() for lathed parts; unwrap_seams() for organic ones
+                     (Unwrap > Average Islands Scale > Pack), scale_islands() for texel density
+  paint.py           Painter(material): texture painting in an artist's terms, built as an
+                     object-space shader graph: spot() / band() places, noise() / cells() /
+                     radial() textures, tint() / shade() / roughness() / bump() marks
+  bake.py            bake_atlas(): Cycles bakes of colour / AO / roughness / normal composed
+                     into base colour (AO multiplied in), normal and glTF ORM PNGs;
+                     add_surface_detail() for cloth, denim and leather grain
+  gameready.py       make_game_ready(cage, armature): apply Mirror, unwrap, LOD0 = subdivided,
+                     LOD1 = the cage, LOD2 = decimated, one atlas material, weights cleaned,
+                     Flint `flint_lod` distance bands on each mesh
+  gamecheck.py       check_character(glb): reads the exported file back and checks triangle
+                     budget, UVs, influences, weight sums, bone count, textures, LOD bands
   animation.py       animator's toolkit: go_to_frame(), rotate_bone(), key_whole_character(),
                      make_cyclic() — pose-mode ops, independent of how the rig was built
   animations/breathing_idle.py build_breathing_idle(armature, BreathingBones(...)) —
@@ -52,6 +76,9 @@ modelgen/            package (importable from inside Blender)
                      artist verb; new_faces(i) = what step i made; place(i) shows a step
   generators/cube.py build_cube() via bpy.ops.mesh.primitive_cube_add
   generators/stick_figure.py build_stick_figure() — box modelling from a single cube
+  generators/humanoid.py build_humanoid(HumanoidSpec) — a ring-lofted figure with hands,
+                     a face, hair and clothes; humanoid_joints(), rig_humanoid_figure(),
+                     build_game_humanoid() for the whole pipeline; PRESETS
 scripts/             entrypoints run via `blender --background --python`
 tools/               run_blender.ps1 launcher
 tests/               unittest suite, run via tests/run_tests.py inside Blender
@@ -74,6 +101,43 @@ Travelling clips key its location (`key_sampled_loop(..., wrap=False)` so the la
 key is one stride on, `make_cyclic(action, offset_bones=("root",))` so the cycle
 repeats with offset). The exported glTF holds one cycle; the engine loops it and
 accumulates the root's translation.
+
+## Game-ready characters
+`build_humanoid(spec)` models a figure the way the stick figure is modelled, only with
+everything a shipped character needs: a torso lofted ring by ring from a 12-sided
+cylinder, limbs extruded out of it with three loops at each elbow and knee, hands and a
+head blocked from cubes and bridged on, landmarks pulled out with proportional-edit
+grabs, hair and clothes raised off the surface with Extrude Along Normals. A
+`HumanoidSpec` is ratios against a reference adult (`heads`, `shoulders`, `waist`,
+`arms`, `leg_length`...) plus an `Outfit` (colours, sleeve and trouser length, footwear,
+hair, stubble); `PRESETS` holds five.
+
+**The head** is planned on a cube before it is rounded: its cuts are slid to the brow,
+eye, nose and hairline, loop cuts are added through the eye and round the jaw at the
+mouth and chin, the eye's and mouth's faces are inset to leave rings of their own, and
+the scalp is painted as hair. After To Sphere those rings become lids over a socket
+(with an eyeball set inside) and lips around a mouth line; the nose and ears are
+extruded; the hair is raised off the scalp, thinned to nothing along the hairline, and
+grown into tapered locks face by face. Then it is painted (`modelgen.paint`): blood in
+the cheeks, nose and ears, shadow in the orbits, brows and a lash line, pores and an
+uneven sheen on the skin; strands running out from the crown in the hair; an iris of
+fibres with a limbal ring and a catchlight; creased lips. The paint is procedural and
+in object space, so EEVEE shows it live (`generate_turnaround.py -- humanoid --engine
+eevee`) and the bake carries it into the atlas.
+
+`build_game_humanoid(spec, textures_dir=...)` then does what a game needs done:
+
+| step | what | why |
+|---|---|---|
+| rig | `HUMANOID_FULL_BONES` (52 bones with fingers and toes), automatic weights, face and hair bound whole to `head` | the existing clips play unchanged; nothing in a face smears |
+| unwrap | seams where clothes have them and under the jaw, the face uncut, minimum-stretch unwrap, a third of the texels on the head | one UV set, no overlaps, inside 0-1 |
+| LODs | `LOD0` subdivided (~14k tris, a third of them hair), `LOD1` the cage (~3.5k), `LOD2` decimated (~1.8k) | all three share the UV layout, so one texture set |
+| bake | region materials, painted head and procedural grain into one 2048 atlas (`--texture-size`): base colour with AO multiplied in, normal, ORM | one material, one draw call; Flint has no `occlusionTexture` slot |
+| weights | at most 4 influences, normalised, on every level | Flint reads `JOINTS_0`/`WEIGHTS_0` only and does not renormalise |
+| bands | `flint_lod` near/far on each mesh, exported as glTF `extras` | exactly one level draws at any distance |
+
+`modelgen.gamecheck.check_character(glb)` reads the exported file and reports anything
+an engine would choke on; `scripts/generate_humanoid.py` exits non-zero if it finds any.
 
 ## Recording a build
 A generator is a sequence of artist verbs, and `modelgen.history` can play it back.

@@ -22,6 +22,7 @@ def export_gltf(
     *,
     animation_mode: str | None = None,
     sampled: bool = True,
+    extras: bool = False,
 ) -> Path:
     """Export the whole scene as glTF.
 
@@ -47,6 +48,10 @@ def export_gltf(
         kwargs["export_animation_mode"] = animation_mode
     if not sampled:
         kwargs["export_force_sampling"] = False
+    if extras:
+        # Custom properties ride along as glTF ``extras`` (how a mesh tells the
+        # engine which level of detail it is: ``mesh.data["flint_lod"]``).
+        kwargs["export_extras"] = True
     bpy.ops.export_scene.gltf(
         filepath=str(path),
         export_format="GLB" if glb else "GLTF_SEPARATE",

@@ -93,7 +93,7 @@ class TrikeTests(unittest.TestCase):
         self.assertGreater(max(ys), 0.25)
         self.assertGreater(max(ys), -min(ys))
         mats = {m.name for o in pilot_meshes(pilot) for m in o.data.materials}
-        self.assertEqual(mats, {"Suit", "Visor", "Yoke"})
+        self.assertEqual(mats, {"Suit", "Helmet", "Visor", "Yoke", "Seat"})
         # Pivots where the engine expects them: each moving part's origin is its joint,
         # the IK empties sit on the hands, and the yoke mount's Z is the column.
         p = s.pilot

@@ -101,3 +101,80 @@ def unwrap_profile(obj, points: list[Point], *, weights=None, axis: int = 0) -> 
             side = 1.0 if co[axis] >= 0.0 else -1.0
             u = (a if a is not None else mean) / two_pi
             uv.data[li].uv = (u, 0.5 + side * p / (2.0 * p_max))
+
+
+# --- Unwrapping along seams ---------------------------------------------------
+
+
+def uv_islands(bm) -> list[list]:
+    """The faces of ``bm`` grouped into UV islands: faces that share an edge
+    *and* that edge's UVs."""
+    uv = bm.loops.layers.uv.active
+    seen: set[int] = set()
+    islands: list[list] = []
+    for start in bm.faces:
+        if start.index in seen:
+            continue
+        seen.add(start.index)
+        stack, island = [start], []
+        while stack:
+            face = stack.pop()
+            island.append(face)
+            for loop in face.loops:
+                a0, a1 = loop[uv].uv, loop.link_loop_next[uv].uv
+                for other in loop.link_loops:
+                    if other.face.index in seen:
+                        continue
+                    b0, b1 = other.link_loop_next[uv].uv, other[uv].uv
+                    if (a0 - b0).length < 1e-6 and (a1 - b1).length < 1e-6:
+                        seen.add(other.face.index)
+                        stack.append(other.face)
+        islands.append(island)
+    return islands
+
+
+def scale_islands(obj, density) -> None:
+    """Texel density by hand: grow or shrink each UV island by
+    ``density(faces)`` (1.0 leaves it), so a face gets more of the texture than
+    a trouser leg. Call in Edit mode before packing. The UV editor's Scale
+    needs an Image Editor region, which a headless Blender has none of, so the
+    loops are written directly; scaling a whole island about the origin moves
+    it but keeps it whole, and Pack Islands lays everything out afterwards."""
+    import bmesh
+
+    bm = bmesh.from_edit_mesh(obj.data)
+    bm.faces.ensure_lookup_table()
+    uv = bm.loops.layers.uv.active
+    for island in uv_islands(bm):
+        factor = float(density(island))
+        if abs(factor - 1.0) < 1e-9:
+            continue
+        for face in island:
+            for loop in face.loops:
+                loop[uv].uv *= factor
+    bmesh.update_edit_mesh(obj.data)
+
+
+def unwrap_seams(obj, *, margin: float = 0.008, method: str = "MINIMUM_STRETCH", rotate: bool = True,
+                 density=None) -> None:
+    """The artist's unwrap of an organic model whose seams are already marked:
+    select everything, ``U`` > Unwrap, UV > Average Islands Scale (one texel
+    density everywhere), UV > Pack Islands. With a Subdivision Surface modifier
+    on the stack the unwrap follows the *subdivided* surface, so the cage and
+    its subdivided copy can share one texture. ``density`` (see
+    :func:`scale_islands`) weights islands before they are packed."""
+    import bpy
+
+    from modelgen.scene import ensure_edit_mode, ensure_object_mode
+
+    ensure_edit_mode(obj)
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.uv.unwrap(method=method, margin=margin, use_subsurf_data=True, correct_aspect=True)
+    bpy.ops.uv.select_all(action="SELECT")
+    bpy.ops.uv.average_islands_scale()
+    if density is not None:
+        scale_islands(obj, density)
+    bpy.ops.uv.pack_islands(margin=margin, rotate=rotate)
+    ensure_object_mode()
+    # Renderers and glTF read the layer flagged active_render; there is one.
+    obj.data.uv_layers[0].active_render = True

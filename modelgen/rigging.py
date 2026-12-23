@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import bpy
 
-from modelgen.scene import ensure_object_mode, select_only
+from modelgen.scene import ensure_edit_mode, ensure_object_mode, select_only
 
 # (bone, head joint, tail joint, parent) — right side only; Symmetrize makes the left.
 # ``root`` is the motion bone: it sits on the floor at the origin and points forward
@@ -33,6 +33,26 @@ HUMANOID_BONES: tuple[tuple[str, str, str, str | None], ...] = (
     ("shin.R", "shin.R", "foot.R", "thigh.R"),
     ("foot.R", "foot.R", "toe.R", "shin.R"),
 )
+
+
+# Hands and feet, for a figure that has them. Each finger is three bones from the
+# knuckle out (``index.01.R`` ... ``index.03.R``), the first parented to the hand
+# but not connected to it; ``toes.R`` carries the front of the foot. The names
+# above are untouched, so every clip written for HUMANOID_BONES plays as it is.
+FINGERS = ("thumb", "index", "middle", "ring", "pinky")
+HUMANOID_HAND_BONES: tuple[tuple[str, str, str, str | None], ...] = tuple(
+    (f"{finger}.0{k}.R", f"{finger}.0{k}.R", f"{finger}.0{k + 1}.R" if k < 3 else f"{finger}.tip.R",
+     "hand.R" if k == 1 else f"{finger}.0{k - 1}.R")
+    for finger in FINGERS for k in (1, 2, 3)
+)
+HUMANOID_TOE_BONES: tuple[tuple[str, str, str, str | None], ...] = (
+    ("toes.R", "toe.R", "toe_tip.R", "foot.R"),
+)
+HUMANOID_FULL_BONES = HUMANOID_BONES + HUMANOID_HAND_BONES + HUMANOID_TOE_BONES
+
+# What a game engine's skinning shader usually reads per vertex (glTF JOINTS_0 /
+# WEIGHTS_0 is one set of four).
+MAX_INFLUENCES = 4
 
 
 def build_humanoid_armature(
@@ -108,3 +128,46 @@ def rig_humanoid(
     arm = build_humanoid_armature(joints, name=name or f"{mesh_obj.name}Rig", bones=bones)
     attach_armature(mesh_obj, arm)
     return arm
+
+
+# --- Cleaning weights up for a game --------------------------------------------
+
+
+def bind_rigidly(mesh_obj, bone: str) -> int:
+    """Weight Edit mode's selected vertices wholly to ``bone``: Vertex Groups >
+    Remove from All, then Assign at 1.0. For the parts that must not smear
+    between bones (eyes, teeth, a helmet). Returns how many verts were bound."""
+    ensure_edit_mode(mesh_obj)
+    count = sum(v.select for v in _edit_verts(mesh_obj))
+    if not count:
+        return 0
+    if bone not in mesh_obj.vertex_groups:
+        bpy.ops.object.vertex_group_add()
+        mesh_obj.vertex_groups.active.name = bone
+    bpy.ops.object.vertex_group_remove_from(use_all_groups=True)
+    bpy.ops.object.vertex_group_set_active(group=bone)
+    bpy.context.scene.tool_settings.vertex_group_weight = 1.0
+    bpy.ops.object.vertex_group_assign()
+    return count
+
+
+def _edit_verts(mesh_obj):
+    import bmesh
+
+    return bmesh.from_edit_mesh(mesh_obj.data).verts
+
+
+def limit_influences(mesh_obj, limit: int = MAX_INFLUENCES) -> None:
+    """Weights > Limit Total, then Normalize All: no vertex follows more than
+    ``limit`` bones and every vertex's weights sum to one. (An engine that reads
+    four influences drops the rest *without* renormalising.)"""
+    ensure_object_mode()
+    select_only(mesh_obj)
+    bpy.ops.object.vertex_group_limit_total(group_select_mode="ALL", limit=limit)
+    bpy.ops.object.vertex_group_normalize_all(lock_active=False)
+
+
+def unweighted_vertices(mesh_obj) -> list[int]:
+    """Indices of vertices no deform group holds: what automatic weights leave
+    behind when bone heat cannot reach a part."""
+    return [v.index for v in mesh_obj.data.vertices if not any(g.weight > 1e-6 for g in v.groups)]

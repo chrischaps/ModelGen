@@ -8,7 +8,7 @@ do. The model carries every target the solve needs as empties, so the game
 script writes only the yoke angle and the torso lean:
 
     Pilot (empty at the pod centre)
-    ├── Seat      hips, legs, feet and the yoke column — never moves
+    ├── Seat      hips, legs, feet, the bucket seat, deck and yoke column — never moves
     ├── Spine     trunk + chest, origin at the hip: lean pitch (X), roll (Y), twist (Z)
     │   ├── Neck      helmet + visor, origin at the chest: looks into the turn
     │   ├── ShoulderR shoulder ball + upper arm, origin at the shoulder
@@ -52,8 +52,12 @@ Vec3 = tuple[float, float, float]
 PILOT_MATERIALS: dict[str, MaterialSpec] = {
     # A pale flight suit reads warm through the cool blue pod glass.
     "Suit": MaterialSpec((0.92, 0.86, 0.72, 1.0), roughness=0.7),
+    # Same tan as the suit by default; a separate material so a livery can
+    # recolour the helmet on its own (the neck mesh mixes helmet + visor).
+    "Helmet": MaterialSpec((0.92, 0.86, 0.72, 1.0), roughness=0.45),
     "Visor": MaterialSpec((0.03, 0.03, 0.05, 1.0), roughness=0.15, metallic=0.4),
     "Yoke": MaterialSpec((0.25, 0.25, 0.28, 1.0), roughness=0.4, metallic=0.7),
+    "Seat": MaterialSpec((0.10, 0.09, 0.10, 1.0), roughness=0.85),   # padded bucket seat
 }
 
 # Node names: the contract with the game script and the tests.
@@ -92,6 +96,13 @@ class PilotSpec:
     hand_radius: float = 0.04
     yoke_half_width: float = 0.20              # the bar between the hands
     yoke_radius: float = 0.018
+    # The bucket seat under the hips and the deck the pedestal, feet and yoke
+    # column stand on (the pod's implicit floor, just under the feet).
+    seat_pan: Vec3 = (0.30, 0.34, 0.04)        # width, depth, thickness
+    backrest_height: float = 0.28              # lumbar only: clear of the leaning spine
+    backrest_tilt_deg: float = 8.0             # top leans back, matching the rest lean
+    deck_radius: float = 0.33                  # fits the 0.57 m pod at deck height
+    deck_thickness: float = 0.02
     segments: int = 16
 
     # Articulation limits and couplings the game script reads (``pilot_*()``).
@@ -111,7 +122,17 @@ class PilotSpec:
     @property
     def yoke_stem_foot(self) -> Vec3:
         """Where the yoke column meets the pod floor, below and ahead of the knees."""
-        return (0.0, self.hand[1] + 0.06, self.ankle[2])
+        return (0.0, self.hand[1] + 0.06, self.deck_top)
+
+    @property
+    def deck_top(self) -> float:
+        """Height of the deck surface: just under the soles of the feet."""
+        return self.ankle[2] - 0.01 - self.limb_radius * 0.6
+
+    @property
+    def seat_pan_centre(self) -> Vec3:
+        """The pan tucks under the pelvis ball and reaches forward under the thighs."""
+        return (0.0, self.hip[1] - 0.01, self.hip[2] - self.torso_radius * 0.95 - self.seat_pan[2] * 0.25)
 
     @property
     def yoke_centre(self) -> Vec3:
@@ -237,6 +258,21 @@ def build_pilot(spec: PilotSpec | None = None, name: str = "Pilot", location: Ve
         foot = (m(s.ankle)[0], s.ankle[1] + s.foot_length * 0.35, s.ankle[2] - 0.01)
         seat.append(_box(foot, (s.limb_radius * 2.2, s.foot_length, s.limb_radius * 1.2), s))
     seat.append(_limb(s.yoke_centre, s.yoke_stem_foot, s.yoke_radius * 1.4, s, "Yoke"))
+    # The bucket seat: a pan under the hips, a tilted lumbar backrest behind the
+    # spine (set back so the max lean-back doesn't sink into it), a stubby
+    # pedestal, and the deck it all stands on.
+    pan = s.seat_pan_centre
+    seat.append(_box(pan, s.seat_pan, s, "Seat"))
+    back_y = pan[1] - s.seat_pan[1] * 0.5 + s.seat_pan[2] * 0.5   # rises off the pan's back edge
+    tilt = math.radians(s.backrest_tilt_deg)
+    back = (0.0, back_y - math.sin(tilt) * s.backrest_height * 0.5, pan[2] + math.cos(tilt) * s.backrest_height * 0.5)
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=back, rotation=(tilt, 0.0, 0.0),
+                                    scale=(s.seat_pan[0], s.seat_pan[2], s.backrest_height))
+    seat.append(_part(bpy.context.active_object, "Seat", s))
+    seat.append(_limb((pan[0], pan[1], pan[2]), (pan[0], pan[1], s.deck_top), s.torso_radius * 0.45, s, "Yoke"))
+    bpy.ops.mesh.primitive_cylinder_add(vertices=s.segments * 2, radius=s.deck_radius, depth=s.deck_thickness,
+                                        location=(0.0, 0.0, s.deck_top - s.deck_thickness * 0.5))
+    seat.append(_part(bpy.context.active_object, "Yoke", s))
     seat = _join(seat, "Seat", (0.0, 0.0, 0.0))
 
     # -- Spine: trunk leaning back a touch, chest ball at the shoulders ------
@@ -245,7 +281,7 @@ def build_pilot(spec: PilotSpec | None = None, name: str = "Pilot", location: Ve
 
     # -- Neck: helmet + visor. The visor is a flattened dome pushed forward of
     # the helmet, the single most legible "this way is forward" cue on the figure.
-    helmet = _ball(s.head, s.head_radius, s)
+    helmet = _ball(s.head, s.head_radius, s, "Helmet")
     visor = _ball((s.head[0], s.head[1] + s.visor_depth, s.head[2] - 0.01), s.head_radius * 1.02, s, "Visor")
     select_only(visor)
     bpy.ops.transform.resize(value=(1.0, 0.75, 0.5))

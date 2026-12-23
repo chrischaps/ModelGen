@@ -23,7 +23,7 @@ from modelgen.turnaround import DEFAULT_VIEWS, build_turnaround, parse_pose  # n
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Character turnaround sheet.")
-    p.add_argument("source", help=".blend / .glb path, or a generator: stick_figure, starthing")
+    p.add_argument("source", help=".blend / .glb path, or a generator: stick_figure, humanoid[:preset], starthing")
     p.add_argument("--view", action="append", choices=sorted(set(VIEWS) - {"portrait"}),
                    help="turnaround views in order (repeatable; default front, three_quarter, left, back)")
     p.add_argument("--no-portrait", action="store_true")
@@ -34,6 +34,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--stem", help="output filename stem (default: source name)")
     p.add_argument("--subject", help="frame this object (by name) instead of the armature / largest mesh; "
                                      "an empty frames its mesh children, e.g. the Trike's Pilot")
+    p.add_argument("--lod", type=int, default=0,
+                   help="which level of detail to render when the source carries several (default 0)")
     p.add_argument("--out", default=str(REPO_ROOT / "output"))
     return p.parse_args(argv)
 
@@ -51,6 +53,7 @@ def main() -> None:
         out_dir=args.out,
         stem=args.stem,
         subject=args.subject,
+        lod=args.lod,
     )
     for name, path in result.panels.items():
         print(f"[modelgen] panel {name:16s} {path}")

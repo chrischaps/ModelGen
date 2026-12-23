@@ -29,6 +29,7 @@ VIEWS: dict[str, tuple[float, float, float]] = {
     "left": (-1.0, 0.0, 0.0),  # the character's left side (its -X) faces the camera
     "right": (1.0, 0.0, 0.0),
     "three_quarter": (-0.7071, 0.7071, 0.0),
+    "three_quarter_right": (0.6, 0.75, 0.28),   # from the modelled (+X) side, a little above
     "top": (0.0, 0.0, 1.0),
     "portrait": (0.0, 1.0, 0.0),
 }
@@ -102,9 +103,22 @@ def head_bounds(obj, bounds: Bounds | None = None) -> Bounds:
         lo = Vector((base.x - length, base.y - length, base.z - 0.15 * length))
         hi = Vector((base.x + length, base.y + length, max(bounds.hi.z, tip.z)))
         return Bounds(lo, hi)
-    lo = bounds.lo.copy()
-    lo.z = bounds.hi.z - 0.2 * bounds.height
-    return Bounds(lo, bounds.hi)
+    # No rig: the box around whatever stands in the top seventh of the figure (a
+    # T-pose's arms are below it, so this is the head, not the arm span).
+    floor = bounds.hi.z - 0.15 * bounds.height
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    lo = Vector((float("inf"),) * 3)
+    hi = -lo
+    for mesh_obj in mesh_objects(obj):
+        ev = mesh_obj.evaluated_get(depsgraph)
+        mesh = ev.to_mesh()
+        for v in mesh.vertices:
+            p = ev.matrix_world @ v.co
+            if p.z >= floor:
+                lo = Vector(map(min, lo, p))
+                hi = Vector(map(max, hi, p))
+        ev.to_mesh_clear()
+    return Bounds(lo, hi)
 
 
 def frame_view(
@@ -210,6 +224,26 @@ def render_view(camera, path: str | Path, *, resolution=(1024, 1024)) -> Path:
     scene.render.filepath = str(path)
     bpy.ops.render.render(write_still=True)
     return path
+
+
+def show_lod(level: int = 0) -> int:
+    """Leave only one level of detail in the render: of the scene's meshes named
+    ``..._LOD<n>``, hide all but ``level``. A file that carries its whole LOD
+    chain has the levels standing in the same place; rendered together they
+    z-fight. Returns how many levels the scene has (0: nothing to choose)."""
+    import re
+
+    levels: dict[int, list] = {}
+    for obj in bpy.context.scene.objects:
+        match = re.search(r"_LOD(\d+)$", obj.name) if obj.type == "MESH" else None
+        if match:
+            levels.setdefault(int(match.group(1)), []).append(obj)
+    if levels and level not in levels:
+        raise ValueError(f"no LOD {level}; the scene has {sorted(levels)}")
+    for n, objs in levels.items():
+        for obj in objs:
+            obj.hide_render = n != level
+    return len(levels)
 
 
 def remove_object(obj) -> None:
