@@ -107,7 +107,9 @@ def make_material_from_spec(name: str, spec: MaterialSpec) -> bpy.types.Material
 
 def make_textured_material(name: str, spec: MaterialSpec, base_color: str | Path,
                            normal: str | Path | None = None,
-                           metallic_roughness: str | Path | None = None) -> bpy.types.Material:
+                           metallic_roughness: str | Path | None = None,
+                           emission: str | Path | None = None,
+                           emission_strength: float = 1.0) -> bpy.types.Material:
     """A Principled material called ``name`` whose base colour comes from the
     image at ``base_color`` (and, optionally, whose normals come from the
     tangent-space map at ``normal``). ``spec`` still sets roughness / metallic /
@@ -160,6 +162,11 @@ def make_textured_material(name: str, spec: MaterialSpec, base_color: str | Path
         links.new(tex.outputs["Color"], split.inputs[0])
         links.new(split.outputs[1], bsdf.inputs["Roughness"])
         links.new(split.outputs[2], bsdf.inputs["Metallic"])
+    if emission is not None:
+        tex = image_node("EmissionTexture", emission, colorspace="sRGB")
+        tex.location = (bsdf.location.x - 600, bsdf.location.y - 550)
+        links.new(tex.outputs["Color"], bsdf.inputs["Emission Color"])
+        bsdf.inputs["Emission Strength"].default_value = emission_strength
     return mat
 
 

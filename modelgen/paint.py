@@ -49,6 +49,8 @@ class Painter:
         self._color: Socket | None = None
         self._rough: Socket | None = None
         self._normal: Socket | None = None
+        self._metal: Socket | None = None
+        self._bevels: dict[float, Socket] = {}
         self._position: dict[bool, Socket] = {}
         self._count = 0
 
@@ -238,6 +240,38 @@ class Painter:
         self._set(node.inputs[3], value)
         self._rough = node.outputs[0]
 
+    def metallic(self, value, mask=1.0) -> None:
+        """Set how metallic the surface is, through ``mask``: chipped paint is a
+        0 with 1s where the steel shows."""
+        current = self._metal if self._metal is not None else self.bsdf.inputs["Metallic"].default_value
+        node = self._new("ShaderNodeMix", data_type="FLOAT")
+        self._set(node.inputs[0], mask)
+        self._set(node.inputs[2], current)
+        self._set(node.inputs[3], value)
+        self._metal = node.outputs[0]
+
+    def _bevelled(self, radius: float) -> Socket:
+        if radius not in self._bevels:
+            node = self._new("ShaderNodeBevel", samples=8)
+            node.inputs["Radius"].default_value = radius
+            self._bevels[radius] = node.outputs["Normal"]
+        return self._bevels[radius]
+
+    def round_edges(self, radius: float) -> None:
+        """Bake a rounded edge onto a hard one: the light catches every corner at
+        ``radius`` and the mesh stays as light as it was. Cycles only, so it shows
+        in the bake and not in an EEVEE preview. Call it before :meth:`bump`."""
+        self._normal = self._bevelled(radius)
+
+    def edges(self, radius: float, *, sharp: float = 0.12) -> Socket:
+        """Where the corners are: 1 on an edge, 0 on a flat. Hands and shelves
+        rub a thing there first, so this is where paint wears through."""
+        plain = self._new("ShaderNodeNewGeometry").outputs["Normal"]
+        dot = self._new("ShaderNodeVectorMath", operation="DOT_PRODUCT")
+        self.links.new(self._bevelled(radius), dot.inputs[0])
+        self.links.new(plain, dot.inputs[1])
+        return self.step(self.math("SUBTRACT", 1.0, dot.outputs["Value"]), 0.0, sharp)
+
     def bump(self, height, strength: float, distance: float = 0.001) -> None:
         """Relief: ``height`` (0..1) stands ``distance`` metres proud."""
         node = self._new("ShaderNodeBump")
@@ -256,3 +290,5 @@ class Painter:
             self.links.new(self._rough, self.bsdf.inputs["Roughness"])
         if self._normal is not None:
             self.links.new(self._normal, self.bsdf.inputs["Normal"])
+        if self._metal is not None:
+            self.links.new(self._metal, self.bsdf.inputs["Metallic"])

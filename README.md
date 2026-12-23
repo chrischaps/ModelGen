@@ -1,9 +1,10 @@
 # ModelGen
 
 Procedural 3D model generators built on Blender's Python API (`bpy`), growing toward
-an agent that models inside Blender the way an artist would. **Project policy: prefer
-`bpy.ops` over raw mesh data** (see `CLAUDE.md`). Each tool saves a `.blend` and
-exports glTF for use in engines (e.g. Flint).
+an agent's workshop for real-time assets: characters, props and environments. **Project
+policy: named geometry first, Blender operators where they are strong, a budget for
+everything** (see `CLAUDE.md`). Each tool saves a `.blend` and exports glTF for use in
+engines (e.g. Flint).
 
 ## Requirements
 - Blender 4.5+ (tested on 5.2 LTS), installed under `C:\Program Files\Blender Foundation\`
@@ -19,8 +20,12 @@ exports glTF for use in engines (e.g. Flint).
 .\tools\run_blender.ps1 scripts\generate_stick_figure.py -- --rig   # + humanoid armature
 .\tools\run_blender.ps1 scripts\generate_stick_figure.py -- --rig --idle   # + looping breathing idle
 .\tools\run_blender.ps1 scripts\generate_humanoid.py -- --preset hero
-# -> a game-ready character: output\hero.glb (3 LODs, 52 bones, idle + walk, one baked
+# -> a game-ready character: output\hero.glb, hero_lod1.glb, hero_lod2.glb (52 bones, idle + walk, one baked
 #    2048 atlas) + hero.blend + hero_textures\; the file is checked before the script exits
+.\tools\run_blender.ps1 scripts\generate_lantern.py -- --wear 0.8
+# -> a storm lantern inside a prop's budget: three levels, one 512 atlas (metal, enamel,
+#    wood, a glowing flame), glass, and a Flint prefab with its collider and light
+python tools\flint_lab.py lantern      # render the exported file in Flint, day and dusk
 .\tools\run_blender.ps1 scripts\generate_turnaround.py -- humanoid:stylized --pose WalkCycle:9
 # -> model sheet of a preset (default, hero, stylized, stocky, slender) with close-ups
 .\tools\run_blender.ps1 scripts\generate_breathing_idle.py -- --frames 96 --depth 1.0
@@ -34,6 +39,13 @@ exports glTF for use in engines (e.g. Flint).
 ## Layout
 ```
 modelgen/            package (importable from inside Blender)
+  form.py            named geometry: Form.lathe() / tube() / grid() / disc() / box(), each
+                     vertex at a station along a part; pack() lays out one chart per part,
+                     build() makes the mesh with UVs, hard edges, weights and part names
+  asset.py           AssetSpec, Budget, BUDGETS by kind (hero, character, prop, kit), and
+                     ENGINE: what Flint was seen to do with a file
+  ship.py            ship_still(): levels + painted regions -> atlas, distance bands measured
+                     to a pixel, .glb, prefab, and the check
   scene.py           reset_scene(), select_only(), edit-mode vocabulary:
                      select_faces_by_normal(), extrude_faces(), scale_selection(),
                      bevel_edges(), add_modifier(), shade_smooth()
@@ -56,7 +68,7 @@ modelgen/            package (importable from inside Blender)
   gameready.py       make_game_ready(cage, armature): apply Mirror, unwrap, LOD0 = subdivided,
                      LOD1 = the cage, LOD2 = decimated, one atlas material, weights cleaned,
                      Flint `flint_lod` distance bands on each mesh
-  gamecheck.py       check_character(glb): reads the exported file back and checks triangle
+  gamecheck.py       check_asset(glb, spec) for any asset; check_character(glb): reads the exported file back and checks triangle
                      budget, UVs, influences, weight sums, bone count, textures, LOD bands
   animation.py       animator's toolkit: go_to_frame(), rotate_bone(), key_whole_character(),
                      make_cyclic() — pose-mode ops, independent of how the rig was built
@@ -134,7 +146,7 @@ eevee`) and the bake carries it into the atlas.
 | LODs | `LOD0` subdivided (~14k tris, a third of them hair), `LOD1` the cage (~3.5k), `LOD2` decimated (~1.8k) | all three share the UV layout, so one texture set |
 | bake | region materials, painted head and procedural grain into one 2048 atlas (`--texture-size`): base colour with AO multiplied in, normal, ORM | one material, one draw call; Flint has no `occlusionTexture` slot |
 | weights | at most 4 influences, normalised, on every level | Flint reads `JOINTS_0`/`WEIGHTS_0` only and does not renormalise |
-| bands | `flint_lod` near/far on each mesh, exported as glTF `extras` | exactly one level draws at any distance |
+| files | one `.glb` per level (`export_levels`) | Flint reads `flint_lod` bands on still meshes only; skinned levels sharing a file all draw at once |
 
 `modelgen.gamecheck.check_character(glb)` reads the exported file and reports anything
 an engine would choke on; `scripts/generate_humanoid.py` exits non-zero if it finds any.

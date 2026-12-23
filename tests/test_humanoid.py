@@ -6,7 +6,7 @@ from pathlib import Path
 import bmesh
 import bpy
 
-from modelgen.export import export_gltf
+from modelgen.export import export_gltf, export_levels
 from modelgen.gamecheck import check_character, read_glb
 from modelgen.gameready import lod_switches
 from modelgen.generators.humanoid import (
@@ -375,7 +375,10 @@ class GameReadyTests(unittest.TestCase):
         arm = cls.character.armature
         build_clip_set(arm, [("idle", lambda: build_breathing_idle(arm)), ("walk", lambda: build_walk_cycle(arm))])
         cls.glb = export_gltf(out / "humanoid.glb", glb=True, extras=True, animation_mode="ACTIONS", sampled=False)
-        cls.report = check_character(cls.glb, require_clips=("BreathingIdle", "WalkCycle"))
+        cls.together = check_character(cls.glb)
+        cls.files = export_levels(out / "levels.glb", cls.character.lods, animation_mode="ACTIONS", sampled=False)
+        cls.reports = [check_character(f, require_clips=("BreathingIdle", "WalkCycle")) for f in cls.files]
+        cls.bands_kept = ["flint_lod" in o.data for o in cls.character.lods]
 
     @classmethod
     def tearDownClass(cls):
@@ -407,15 +410,25 @@ class GameReadyTests(unittest.TestCase):
             self.assertGreater(path.stat().st_size, 2000)
 
     def test_exported_file_passes_the_game_check(self):
-        self.assertTrue(self.report.ok, self.report.summary())
-        self.assertEqual(self.report.bones, 52)
-        self.assertEqual(self.report.animations, ["BreathingIdle", "WalkCycle"])
-        self.assertEqual(len(self.report.meshes), 3)
-        self.assertEqual({(w, h) for _n, w, h in self.report.textures}, {(256, 256)})
-        for mesh in self.report.meshes:
+        self.assertEqual([f.name for f in self.files], ["levels.glb", "levels_lod1.glb", "levels_lod2.glb"])
+        for report in self.reports:
+            self.assertTrue(report.ok, report.summary())
+            self.assertEqual(report.bones, 52)
+            self.assertEqual(report.animations, ["BreathingIdle", "WalkCycle"])
+            self.assertEqual(len(report.meshes), 1)
+            self.assertEqual({(w, h) for _n, w, h in report.textures}, {(256, 256)})
+            mesh = report.meshes[0]
             self.assertTrue(mesh.skinned)
+            self.assertIsNone(mesh.lod)
             self.assertLessEqual(mesh.max_influences, 4)
             self.assertEqual(mesh.materials, 1)
+        self.assertEqual([r.triangles for r in self.reports], self.character.triangles)
+        self.assertEqual(self.bands_kept, [True] * 3)   # and the scene is as it was
+
+    def test_skinned_levels_may_not_share_a_file(self):
+        """Flint reads distance bands on still meshes only: all three drew at once."""
+        self.assertEqual(len(self.together.problems), 1, self.together.summary())
+        self.assertIn("draws them all at once", self.together.problems[0])
 
     def test_lod_bands_reach_the_file_in_gltf_axes(self):
         gltf, _blob = read_glb(self.glb)

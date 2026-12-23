@@ -6,14 +6,22 @@ draw call, the regions living in an atlas. Baking is how an artist gets from
 the first to the second, and it is also where procedural surface detail (a
 cloth weave, strands of hair) stops costing shader time and becomes pixels.
 
-``bake_atlas`` runs Cycles' *Bake* (Render Properties > Bake) four times over
-the model's own UVs — diffuse colour, ambient occlusion, roughness, normal —
-and composes what a glTF engine reads:
+``bake_atlas`` runs Cycles' *Bake* (Render Properties > Bake) over the model's own
+UVs — base colour, ambient occlusion, roughness, metallic, normal, and glow where
+there is any — and composes what a glTF engine reads. Colour, roughness and
+metallic are baked by wiring that input to an Emission shader: the Diffuse pass
+is black on metal, and there is no Metallic pass. The outputs:
 
 * **base colour** with the occlusion multiplied in (an engine without an
   ``occlusionTexture`` slot still gets the creases shaded),
 * **normal** (tangent space, +Y),
-* **metallic-roughness** in glTF's packing: occlusion R, roughness G, metallic B.
+* **metallic-roughness** in glTF's packing: occlusion R, roughness G, metallic B,
+* **emission**, only for a model that glows, at a quarter of the size.
+
+Each image is named for its map with no dot in the name. The glTF exporter cuts a
+name at its last dot, and Flint keeps textures by name: ``Hero.bake.normal`` and
+``Hero.bake.diffuse`` both arrived as ``Hero.bake``, and the hero wore its normal
+map as its skin.
 
 Project policy: prefer ``bpy.ops`` (see CLAUDE.md). The bakes are operators;
 the composing is pixel arithmetic on the baked images, which no operator does.
@@ -41,6 +49,8 @@ class Atlas:
     normal: Path
     metallic_roughness: Path
     size: int
+    emission: Path | None = None
+    emission_strength: float = 1.0
 
     def paths(self) -> tuple[Path, Path, Path]:
         return (self.base_color, self.normal, self.metallic_roughness)
@@ -162,10 +172,52 @@ def _to_display(c: np.ndarray) -> np.ndarray:
     return np.where(c <= 0.0031308, c * 12.92, 1.055 * c ** (1.0 / 2.4) - 0.055)
 
 
+def _glow(mat) -> float:
+    """How strongly a material emits: 0 for most."""
+    bsdf = _principled(mat)
+    color = bsdf.inputs["Emission Color"]
+    if not color.is_linked and max(color.default_value[:3]) <= 0.0:
+        return 0.0
+    return float(bsdf.inputs["Emission Strength"].default_value)
+
+
+class _shown_as_light:
+    """While open, every material of ``obj`` shows one Principled input as plain
+    light, so an Emit bake writes that input's value and nothing else."""
+
+    def __init__(self, obj, socket: str, only_glowing: bool = False):
+        self.materials = [m for m in obj.data.materials if m is not None]
+        self.socket, self.only_glowing = socket, only_glowing
+        self.undo = []
+
+    def __enter__(self):
+        for mat in dict.fromkeys(self.materials):
+            nodes, links = mat.node_tree.nodes, mat.node_tree.links
+            surface = next(n for n in nodes if n.type == "OUTPUT_MATERIAL").inputs["Surface"]
+            source = _principled(mat).inputs[self.socket]
+            was = surface.links[0].from_socket
+            light = nodes.new("ShaderNodeEmission")
+            if self.only_glowing and _glow(mat) <= 0.0:
+                light.inputs["Color"].default_value = (0.0, 0.0, 0.0, 1.0)
+            elif source.is_linked:
+                links.new(source.links[0].from_socket, light.inputs["Color"])
+            else:
+                value = source.default_value
+                light.inputs["Color"].default_value = tuple(value) if hasattr(value, "__len__") else (value,) * 3 + (1.0,)
+            links.new(light.outputs[0], surface)
+            self.undo.append((mat, light, was, surface))
+
+    def __exit__(self, *_exc):
+        for mat, light, was, surface in self.undo:
+            mat.node_tree.links.new(was, surface)
+            mat.node_tree.nodes.remove(light)
+
+
 def bake_atlas(obj, out_dir: str | Path, name: str | None = None, *, size: int = 1024, samples: int = 24,
                occlusion: float = 0.65, margin: int = 8) -> Atlas:
     """Bake ``obj``'s materials into one texture set over its UVs and write the
-    three PNGs into ``out_dir`` as ``<name>_basecolor/_normal/_orm.png``.
+    PNGs into ``out_dir`` as ``<name>_basecolor/_normal/_orm.png``, plus
+    ``_emission.png`` when a material glows.
     ``occlusion`` is how strongly ambient occlusion darkens the base colour
     (0 leaves it out); ``margin`` is the bleed past each island in pixels.
     The materials themselves are left as they were."""
@@ -183,17 +235,28 @@ def bake_atlas(obj, out_dir: str | Path, name: str | None = None, *, size: int =
     scene.cycles.device = "CPU"     # headless: no GPU context to count on
     scene.cycles.samples = samples
 
-    def bake(kind: str, *, data: bool, **options) -> bpy.types.Image:
-        image = _target(f"{name}.bake.{kind.lower()}", size, data=data)
+    def bake(kind: str, label: str, *, data: bool, px: int = size, **options) -> bpy.types.Image:
+        image = _target(f"{name}_{label}", px, data=data)
         _aim(obj, image)
-        bpy.ops.object.bake(type=kind, margin=margin, use_clear=True, target="IMAGE_TEXTURES", **options)
+        bpy.ops.object.bake(type=kind, margin=max(margin * px // size, 2), use_clear=True, target="IMAGE_TEXTURES",
+                            **options)
         return image
 
+    def value(socket: str, label: str, *, data: bool, px: int = size, only_glowing: bool = False) -> bpy.types.Image:
+        with _shown_as_light(obj, socket, only_glowing):
+            return bake("EMIT", label, data=data, px=px)
+
+    glow = max((_glow(m) for m in obj.data.materials), default=0.0)
+    light = None
     try:
-        color = bake("DIFFUSE", data=False, pass_filter={"COLOR"})
-        shadow = bake("AO", data=True)
-        rough = bake("ROUGHNESS", data=True)
-        normal = bake("NORMAL", data=True, normal_space="TANGENT")
+        shadow = bake("AO", "occlusion", data=True)
+        normal = bake("NORMAL", "normal", data=True, normal_space="TANGENT")
+        scene.cycles.samples = min(samples, 8)   # flat values: only the edges need smoothing
+        color = value("Base Color", "basecolor", data=False)
+        rough = value("Roughness", "orm", data=True)
+        metal = value("Metallic", "metallic", data=True)
+        if glow > 0.0:
+            light = value("Emission Color", "emission", data=False, px=max(size // 4, 16), only_glowing=True)
     finally:
         scene.render.engine, scene.cycles.device, scene.cycles.samples = was
         for mat in obj.data.materials:
@@ -211,7 +274,7 @@ def bake_atlas(obj, out_dir: str | Path, name: str | None = None, *, size: int =
     orm = np.ones((size, size, 4), dtype=np.float32)
     orm[..., 0] = ao[..., 0]
     orm[..., 1] = _pixels(rough)[..., 0]
-    orm[..., 2] = 0.0   # Cycles has no metallic pass; these figures are not metal
+    orm[..., 2] = _pixels(metal)[..., 0]
     rough.pixels.foreach_set(orm.ravel())
 
     atlas = Atlas(
@@ -219,15 +282,19 @@ def bake_atlas(obj, out_dir: str | Path, name: str | None = None, *, size: int =
         normal=_save(normal, out_dir / f"{name}_normal.png"),
         metallic_roughness=_save(rough, out_dir / f"{name}_orm.png"),
         size=size,
+        emission=_save(light, out_dir / f"{name}_emission.png") if light is not None else None,
+        emission_strength=glow or 1.0,
     )
     bpy.data.images.remove(shadow)
+    bpy.data.images.remove(metal)
     return atlas
 
 
 def make_atlas_material(name: str, atlas: Atlas) -> bpy.types.Material:
     """The one material a baked model wears: all three maps, factors at 1."""
     spec = MaterialSpec((0.6, 0.6, 0.6, 1.0), roughness=1.0, metallic=1.0, double_sided=False)
-    mat = make_textured_material(name, spec, atlas.base_color, atlas.normal, atlas.metallic_roughness)
+    mat = make_textured_material(name, spec, atlas.base_color, atlas.normal, atlas.metallic_roughness,
+                                 emission=atlas.emission, emission_strength=atlas.emission_strength)
     mat.metallic = 0.0   # viewport stand-in only
     return mat
 

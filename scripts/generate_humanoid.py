@@ -20,7 +20,7 @@ if str(REPO_ROOT) not in sys.path:
 from modelgen.animation import build_clip_set, set_playback  # noqa: E402
 from modelgen.animations.breathing_idle import build_breathing_idle  # noqa: E402
 from modelgen.animations.walk_cycle import build_walk_cycle  # noqa: E402
-from modelgen.export import export_gltf, save_blend  # noqa: E402
+from modelgen.export import export_levels, save_blend  # noqa: E402
 from modelgen.gamecheck import check_character  # noqa: E402
 from modelgen.generators.humanoid import PRESETS, build_game_humanoid, humanoid_preset  # noqa: E402
 from modelgen.scene import reset_scene  # noqa: E402
@@ -63,14 +63,17 @@ def main() -> None:
 
     blend = save_blend(out / f"{stem}.blend")
     kwargs = {"animation_mode": "ACTIONS", "sampled": False} if clips else {}
-    glb = export_gltf(out / f"{stem}.glb", glb=True, extras=True, **kwargs)
+    levels = export_levels(out / f"{stem}.glb", character.lods, **kwargs)
     print(f"[modelgen] wrote {blend}")
-    print(f"[modelgen] wrote {glb}")
-    report = check_character(glb, max_triangles=args.max_triangles, require_textures=not args.no_bake,
-                             max_materials=1 if not args.no_bake else 16,
-                             require_clips=tuple(action.name for _label, action in clips))
-    print("[modelgen] " + report.summary().replace("\n", "\n[modelgen] "))
-    if not report.ok:
+    ok = True
+    for glb in levels:
+        print(f"[modelgen] wrote {glb}")
+        report = check_character(glb, max_triangles=args.max_triangles, require_textures=not args.no_bake,
+                                 max_materials=1 if not args.no_bake else 16,
+                                 require_clips=tuple(action.name for _label, action in clips))
+        print("[modelgen] " + report.summary().replace("\n", "\n[modelgen] "))
+        ok = ok and report.ok
+    if not ok:
         raise SystemExit(1)
 
 

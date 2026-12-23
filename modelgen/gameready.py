@@ -92,6 +92,13 @@ def tag_lods(lods: list) -> tuple[list[int], list[float]]:
     triangles = [triangle_count(o) for o in lods]
     lo, hi = _bounds(lods)
     switches = lod_switches((hi - lo).length / 2.0, triangles)
+    band_lods(lods, switches)
+    return triangles, switches
+
+
+def band_lods(lods: list, switches: list[float]) -> None:
+    """Give each level its ``flint_lod`` band from the distances they hand over at."""
+    lo, hi = _bounds(lods)
     for i, obj in enumerate(lods):
         band = {"ref_min": [lo.x, lo.z, -hi.y], "ref_max": [hi.x, hi.z, -lo.y]}
         if i > 0:
@@ -99,7 +106,6 @@ def tag_lods(lods: list) -> tuple[list[int], list[float]]:
         if i < len(switches):
             band["far"] = switches[i]
         obj.data["flint_lod"] = band
-    return triangles, switches
 
 
 def make_game_ready(

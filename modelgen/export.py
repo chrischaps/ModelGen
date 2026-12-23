@@ -23,6 +23,7 @@ def export_gltf(
     animation_mode: str | None = None,
     sampled: bool = True,
     extras: bool = False,
+    visible_only: bool = False,
 ) -> Path:
     """Export the whole scene as glTF.
 
@@ -52,6 +53,8 @@ def export_gltf(
         # Custom properties ride along as glTF ``extras`` (how a mesh tells the
         # engine which level of detail it is: ``mesh.data["flint_lod"]``).
         kwargs["export_extras"] = True
+    if visible_only:
+        kwargs["use_visible"] = True
     bpy.ops.export_scene.gltf(
         filepath=str(path),
         export_format="GLB" if glb else "GLTF_SEPARATE",
@@ -61,6 +64,36 @@ def export_gltf(
     )
     fix_rotation_signs(path)
     return path
+
+
+def export_levels(path: str | Path, levels: list, **options) -> list[Path]:
+    """Export a skinned model's levels of detail, one ``.glb`` each: ``path`` for
+    the nearest, ``<stem>_lod1.glb`` and so on after it. Flint reads ``flint_lod``
+    distance bands on still meshes only, so skinned levels sharing a file would
+    all draw at once; the bands are left out for the same reason."""
+    path = Path(path).with_suffix("")
+    homes = {obj: list(obj.users_collection) for obj in levels}
+    written = []
+    for i, level in enumerate(levels):
+        band = level.data.get("flint_lod")
+        try:
+            if band is not None:
+                band = band.to_dict()
+                del level.data["flint_lod"]
+            for other in levels:
+                if other is not level:
+                    for home in homes[other]:
+                        home.objects.unlink(other)
+            written.append(export_gltf(path if i == 0 else path.with_name(f"{path.name}_lod{i}"), glb=True,
+                                       visible_only=True, **options))   # it follows a rig to children off the scene
+        finally:
+            for other in levels:
+                for home in homes[other]:
+                    if other.name not in home.objects:
+                        home.objects.link(other)
+            if band is not None:
+                level.data["flint_lod"] = band
+    return written
 
 
 # --- Quaternion sign consistency -------------------------------------------
