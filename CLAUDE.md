@@ -29,6 +29,18 @@ Chris agreed this on 2026-12-23. It replaces "prefer `bpy.ops`, model like a hum
 - In Blender, visual checks go through `modelgen.preview` / `scripts/generate_turnaround.py`
   (then Read the PNG); don't hand-roll throwaway render scripts.
 
+## Characters
+Start from `generators/keeper.py`. The order matters: fix the model before the weights.
+- **One fixed plan, reshaped by its spec** (`KeeperSpec.place`), so weights, UVs and clips carry
+  over. Bind in an A-pose. Three rings at an elbow or knee; the sleeve grows from a hole.
+- **Anchor weights by name** (`modelgen.skin`); never automatic weights on a named form.
+- **Poses go through `modelgen.acting`** so the collarbone moves with the arm and planted feet
+  stay planted. Helper joints are keyed into clips, because Flint has no driven joints: a pose
+  made at run time leaves them behind.
+- **Run `--stage flex` and look at the pictures**, then in Flint. Blender draws both sides of a
+  face: the first beard was inside out and only Flint showed it (`Form.problems` now does).
+- A check that cannot fail is decoration. When adding one, break the asset and see it object.
+
 ## Running
 - Headless via `tools/run_blender.ps1`. Tests live in `tests/` and run inside Blender
   (`tools/run_blender.ps1 tests/run_tests.py`).

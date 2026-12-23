@@ -171,6 +171,7 @@ class Form:
     station: list[float] = field(default_factory=list)
     around: list[float] = field(default_factory=list)
     weights: dict[int, dict[str, float]] = field(default_factory=dict)
+    grids: dict[str, Grid] = field(default_factory=dict)
 
     # --- points and faces ------------------------------------------------------
 
@@ -211,6 +212,8 @@ class Form:
         """Lay a surface over ``rows`` (stations x around x 3). ``wrap`` closes it
         around. ``first`` / ``last`` reuse an existing ring's vertices, which is how
         two parts become one skin. ``region`` is a name or ``f(i, j) -> name``.
+        ``region`` may return None to leave that face out: a hole, whose edge
+        another part can then grow from.
         ``stations`` gives each row's place along the part (0..1) when the rows
         are a thinned copy of a finer part whose texture they must keep.
 
@@ -254,8 +257,10 @@ class Form:
                 if flip:
                     corners.reverse()
                     uv.reverse()
-                self.face([int(c) for c in corners], part, region(i, j) if callable(region) else region, name, uv)
-        out = Grid(part, ids, wrap)
+                wears = region(i, j) if callable(region) else region
+                if wears is not None:
+                    self.face([int(c) for c in corners], part, wears, name, uv)
+        out = self.grids[part] = Grid(part, ids, wrap)
         for i in hard_rows:
             self.harden(out.ring(i), closed=wrap)
         return out
@@ -416,7 +421,8 @@ class Form:
 
     def problems(self) -> list[str]:
         """What is wrong with the surface: faces of no area, an edge with three
-        faces, neighbours that face opposite ways."""
+        faces, neighbours that face opposite ways, a whole part that is inside out
+        (Blender draws both sides of a face and hides this; an engine does not)."""
         out = []
         used: set[int] = set()
         edges: dict[tuple[int, int], list[tuple[bool, str]]] = {}
@@ -433,6 +439,15 @@ class Form:
                 out.append(f"{sides[0][1]}: an edge shared by {len(sides)} faces")
             elif len(sides) == 2 and sides[0][0] == sides[1][0]:
                 out.append(f"{sides[0][1]} / {sides[1][1]}: neighbouring faces point opposite ways")
+        for part in dict.fromkeys(f.part for f in self.faces):
+            shell = [np.array([self.points[v] for v in f.verts]) for f in self.faces if f.part == part]
+            normals = np.array([sum(np.cross(p[i] - p[0], p[i + 1] - p[0]) for i in range(1, len(p) - 1)) / 2 for p in shell])
+            centres = np.array([p.mean(axis=0) for p in shell])
+            area = np.linalg.norm(normals, axis=1)
+            offset = centres - np.average(centres, axis=0, weights=area + 1e-15)
+            outward = np.einsum("ij,ij->", normals, offset) / max((area * np.linalg.norm(offset, axis=1)).sum(), 1e-15)
+            if outward < -0.2:
+                out.append(f"{part}: inside out")
         return list(dict.fromkeys(out))
 
     def only(self, regions) -> "Form":
@@ -467,9 +482,11 @@ class Form:
 
     # --- into Blender ----------------------------------------------------------------
 
-    def build(self, materials: dict, layout: Layout | None = None, *, name: str | None = None):
+    def build(self, materials: dict, layout: Layout | None = None, *, name: str | None = None, aside=()):
         """Make the mesh object. ``materials`` maps region names to materials (several
-        regions may share one). Raises :class:`FormError` if the surface is unsound."""
+        regions may share one). Parts named in ``aside`` have their UVs moved one
+        whole square over: the texture repeats, so nothing changes to look at, and a
+        bake writes the other half of a mirrored pair once. Raises :class:`FormError` if the surface is unsound."""
         import bpy
 
         bad = self.problems()
@@ -488,13 +505,23 @@ class Form:
         mesh.polygons.foreach_set("use_smooth", [True] * len(self.faces))
         if layout is not None:
             uv = mesh.uv_layers.new(name="UVMap")
-            flat = [c for f in self.faces for t in f.uv for c in layout.place(f.chart, *t)]
+            aside = set(aside)
+            flat = []
+            for f in self.faces:
+                over = 1.0 if f.part in aside else 0.0
+                for t in f.uv:
+                    u, v = layout.place(f.chart, *t)
+                    flat += (u + over, v)
             uv.data.foreach_set("uv", flat)
         hard = {tuple(sorted((new[a], new[b]))) for a, b in self.hard if a in new and b in new}
         for edge in mesh.edges:
             edge.use_edge_sharp = tuple(sorted(edge.vertices)) in hard
         for key, values in (("station", self.station), ("around", self.around)):
             mesh.attributes.new(key, "FLOAT", "POINT").data.foreach_set("value", [values[v] for v in used])
+        # The same two numbers per corner, where a part that closes on itself runs on to
+        # 1 instead of jumping back to 0: what paint reads (Painter.along).
+        mesh.attributes.new("place", "FLOAT_VECTOR", "CORNER").data.foreach_set(
+            "vector", [c for f in self.faces for u, v in f.uv for c in (u, v, 0.0)])
         parts = list(dict.fromkeys(self.part_of[v] for v in used))
         mesh.attributes.new("part", "INT", "POINT").data.foreach_set("value", [parts.index(self.part_of[v]) for v in used])
         mesh.update()

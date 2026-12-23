@@ -2,7 +2,7 @@
 
     python tools/flint_lab.py lantern                       # day and dusk, one level a frame
     python tools/flint_lab.py keeper --clip WalkCycle --at 0,0.25,0.5,0.75
-    python tools/flint_lab.py wall_kit --scene output/flint/scenes/ruin.scene.toml
+    python tools/flint_lab.py keeper --light dusk --clip RaiseLight --at 2.3 --with lantern@-0.35,1.1,-0.5,20
 
 Blender shows what was modelled; this shows what was *shipped*. The first
 character to be looked at here was solid blue metal, in a file every check had
@@ -28,9 +28,10 @@ LAB = OUTPUT / "flint"
 
 LIGHT = {
     "day": dict(sun=(-0.45, 0.75, -0.6), colour=(1.0, 0.95, 0.88), power=2.6, exposure=1.05, ground=(0.36, 0.35, 0.33),
-                sky=((0.22, 0.36, 0.56), (0.80, 0.80, 0.78))),
+                sky=((0.22, 0.36, 0.56), (0.80, 0.80, 0.78)), haze=(0.85, 0.92, 0.98, 0.6), cloud=(1.0, 1.0, 1.0, 0.85), stars=0.0),
     "dusk": dict(sun=(-0.6, 0.35, -0.3), colour=(0.45, 0.55, 0.85), power=0.35, exposure=1.25, ground=(0.16, 0.16, 0.17),
-                 sky=((0.01, 0.015, 0.04), (0.05, 0.045, 0.08))),
+                 sky=((0.006, 0.010, 0.030), (0.050, 0.052, 0.090)), haze=(0.14, 0.09, 0.10, 0.35), cloud=(0.05, 0.055, 0.09, 0.7),
+                 stars=0.8),
 }
 
 
@@ -65,6 +66,9 @@ ssao_intensity = 0.7
 [entities.sky.sky]
 zenith_color = {vec((*look['sky'][0], 1.0))}
 horizon_color = {vec((*look['sky'][1], 1.0))}
+haze_color = {vec(look['haze'])}
+cloud_tint = {vec(look['cloud'])}
+star_opacity = {look['stars']}
 
 [entities.sun.light]
 type = "directional"
@@ -85,7 +89,19 @@ roughness = 0.95
 """
 
 
-def stage(name: str, light: str, *, clip: str | None = None, turn: float = 0.0) -> Path:
+def beside(placed: str) -> str:
+    """Another asset set down in the scene: ``name@x,y,z`` or ``name@x,y,z,yaw``, metres
+    in the engine's axes. How a thing gets into a hand: the engine has no way to hang
+    one entity from another's bone."""
+    name, _, where = placed.partition("@")
+    x, y, z, turn = (*(float(c) for c in where.split(",")), 0.0)[:4] if where else (0.0, 0.0, 0.0, 0.0)
+    shutil.copy2(OUTPUT / f"{name}.glb", LAB / "models" / f"{name}.glb")
+    prefab = OUTPUT / f"{name}.prefab.toml"
+    body = prefab.read_text(encoding="utf-8") if prefab.exists() else f"[entities.{name}.transform]\nposition = [0, 0, 0]\n[entities.{name}.model]\nasset = \"{name}\"\n"
+    return "\n" + body[body.index("[entities."):].replace("position = [0, 0, 0]", f"position = [{x:g}, {y:g}, {z:g}]\nrotation = [0, {turn:g}, 0]", 1)
+
+
+def stage(name: str, light: str, *, clip: str | None = None, turn: float = 0.0, others=()) -> Path:
     """A scene with the asset at the origin: its prefab's entities when it has one
     (so the light and the pivot are looked at too), else the bare model."""
     (LAB / "models").mkdir(parents=True, exist_ok=True)
@@ -102,6 +118,7 @@ def stage(name: str, light: str, *, clip: str | None = None, turn: float = 0.0) 
         text += f"\n[entities.subject.transform]\nposition = [0, 0, 0]\nrotation = [0, {turn}, 0]\n[entities.subject.model]\nasset = \"{name}\"\n"
         if clip:
             text += f"[entities.subject.skeleton]\n[entities.subject.animator]\nclip = \"{clip}\"\nplaying = true\nautoplay = true\nloop = true\n"
+    text += "".join(beside(o) for o in others)
     path = LAB / "scenes" / f"{name}_{light}.scene.toml"
     path.write_text(text, encoding="utf-8")
     return path
@@ -146,11 +163,12 @@ def main() -> None:
     p.add_argument("--far", type=float, default=1.0, help="stand this many times further back")
     p.add_argument("--clip", help="play this animation")
     p.add_argument("--at", default="0", help="seconds into the clip, comma separated")
+    p.add_argument("--with", dest="others", action="append", default=[], metavar="NAME@X,Y,Z[,YAW]", help="set another asset beside it")
     args = p.parse_args()
     tall, wide = height_of(args.name)
     distance = max(tall, wide * 2) * 2.1 * args.far
     for light in args.light or ["day", "dusk"]:
-        scene = stage(args.name, light, clip=args.clip)
+        scene = stage(args.name, light, clip=args.clip, others=args.others)
         for yaw in (float(y) for y in args.yaw.split(",")):
             for at in args.at.split(",") if args.clip else [None]:
                 tag = f"{args.name}_{light}_{yaw:.0f}" + (f"_{args.clip}_{at}" if at else "")

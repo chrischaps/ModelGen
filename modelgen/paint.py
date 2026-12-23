@@ -86,6 +86,23 @@ class Painter:
             self._position[mirror] = coords
         return self._position[mirror]
 
+    def along(self, name: str = "station") -> Socket:
+        """A place on the *part* rather than in space: ``station`` runs 0..1 along
+        it and ``around`` 0..1 about it (:mod:`modelgen.form` writes both). A knit
+        rib drawn with these follows a sleeve round its elbow."""
+        split = self._new("ShaderNodeSeparateXYZ")
+        self.links.new(self._new("ShaderNodeAttribute", attribute_name="place").outputs["Vector"], split.inputs[0])
+        return split.outputs[{"around": 0, "station": 1}[name]]
+
+    def wave(self, value, times: float, *, phase: float = 0.0) -> Socket:
+        """0..1..0, ``times`` over as ``value`` runs 0..1: a rib, a row of stitches."""
+        turns = self.math("ADD", self.math("MULTIPLY", value, times * 6.2831853), phase * 6.2831853)
+        return self.math("ADD", self.math("MULTIPLY", self.math("COSINE", turns), -0.5), 0.5)
+
+    def zigzag(self, value, times: float) -> Socket:
+        """0..1..0 in straight lines, ``times`` over: a chevron when added to another place."""
+        return self.math("PINGPONG", self.math("MULTIPLY", value, 2.0 * times), 1.0)
+
     def axis(self, name: str, mirror: bool = True) -> Socket:
         """One coordinate of :meth:`position`: ``"x"``, ``"y"`` or ``"z"``."""
         split = self._new("ShaderNodeSeparateXYZ")

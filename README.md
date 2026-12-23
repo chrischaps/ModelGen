@@ -25,7 +25,13 @@ engines (e.g. Flint).
 .\tools\run_blender.ps1 scripts\generate_lantern.py -- --wear 0.8
 # -> a storm lantern inside a prop's budget: three levels, one 512 atlas (metal, enamel,
 #    wood, a glowing flame), glass, and a Flint prefab with its collider and light
+.\tools\run_blender.ps1 scripts\generate_keeper.py -- --preset keeper
+# -> a stylised, animated character inside a character's budget: keeper.glb + keeper_lod1.glb,
+#    71 bones, Watch / WalkCycle / RaiseLight, one 1024 atlas. Also --preset mate, boy
+.\tools\run_blender.ps1 scripts\generate_keeper.py -- --stage flex
+# -> the same figure through its range of motion: a table of measurements and a picture of each
 python tools\flint_lab.py lantern      # render the exported file in Flint, day and dusk
+python tools\flint_lab.py keeper --light dusk --clip RaiseLight --at 2.3 --with lantern@0.053,1.014,-0.642,-118
 .\tools\run_blender.ps1 scripts\generate_turnaround.py -- humanoid:stylized --pose WalkCycle:9
 # -> model sheet of a preset (default, hero, stylized, stocky, slender) with close-ups
 .\tools\run_blender.ps1 scripts\generate_breathing_idle.py -- --frames 96 --depth 1.0
@@ -46,6 +52,16 @@ modelgen/            package (importable from inside Blender)
                      ENGINE: what Flint was seen to do with a file
   ship.py            ship_still(): levels + painted regions -> atlas, distance bands measured
                      to a pixel, .glb, prefab, and the check
+                     ship_character(): the same for a skinned asset, one file per level
+  skeleton.py        joints, poses and skinning in numpy: a pose is rotations in the rest pose's
+                     own axes; helper joints follow a share of another bone; key_clip()
+  acting.py          poses in plain terms: arm(toward, elbow), leg(), stand() (leg IK from a
+                     planted foot), grip(), look(); the collarbone moves with the arm;
+                     range_of_motion(): what a character must survive
+  skin.py            weights laid out: anchor the rings whose answer is known, spread() the rest
+                     along the surface, share_with() a half-turn joint
+  flex.py            flex(form, skeleton, poses): stretch, tears and ring girth in every pose,
+                     held to Limits
   scene.py           reset_scene(), select_only(), edit-mode vocabulary:
                      select_faces_by_normal(), extrude_faces(), scale_selection(),
                      bevel_edges(), add_modifier(), shade_smooth()
@@ -86,6 +102,9 @@ modelgen/            package (importable from inside Blender)
   turnaround.py      build_turnaround(source, views, poses, ...) -> one model-sheet PNG + json
   history.py         BuildHistory().record(generator_module): a mesh snapshot after every
                      artist verb; new_faces(i) = what step i made; place(i) shows a step
+  generators/lantern.py  storm lantern: a prop from named geometry
+  generators/keeper.py   lighthouse keeper: a character from named geometry; PRESETS reshape one plan
+  animations/keeper_clips.py  watch(), walk(), raise_light() as pose_at(phase); stride()
   generators/cube.py build_cube() via bpy.ops.mesh.primitive_cube_add
   generators/stick_figure.py build_stick_figure() — box modelling from a single cube
   generators/humanoid.py build_humanoid(HumanoidSpec) — a ring-lofted figure with hands,

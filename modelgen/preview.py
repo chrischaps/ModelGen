@@ -213,6 +213,56 @@ def setup_studio(*, engine: str = "WORKBENCH", transparent: bool = True) -> None
     scene.view_settings.view_transform = "Standard"
 
 
+@dataclass(frozen=True)
+class Shot:
+    """One picture of a sheet: look at ``target`` from ``direction`` with ``span`` metres
+    of the scene from top to bottom."""
+
+    target: tuple[float, float, float]
+    direction: tuple[float, float, float]
+    span: float
+
+
+def contact_sheet(shots, path: str | Path, *, cell=(520, 640), columns: int = 3, before=None) -> Path:
+    """Render every :class:`Shot` into one PNG, left to right and top to bottom.
+    ``before(k)`` runs ahead of shot k: set a pose, hide a level."""
+    import tempfile
+
+    import numpy as np
+
+    path = Path(path).resolve()
+    ensure_object_mode()
+    data = bpy.data.cameras.new("Cam_sheet")
+    cam = bpy.data.objects.new("Cam_sheet", data)
+    bpy.context.scene.collection.objects.link(cam)
+    data.type, data.sensor_fit = "ORTHO", "VERTICAL"
+    data.clip_start, data.clip_end = 0.01, 40.0
+    w, h = cell
+    rows = -(-len(shots) // columns)
+    sheet = np.zeros((rows * h, columns * w, 4), np.float32)
+    with tempfile.TemporaryDirectory() as tmp:
+        for k, shot in enumerate(shots):
+            if before is not None:
+                before(k)
+            direction = Vector(shot.direction).normalized()
+            data.ortho_scale = shot.span
+            cam.location = Vector(shot.target) + direction * 10.0
+            cam.rotation_euler = direction.to_track_quat("Z", "Y").to_euler()
+            image = bpy.data.images.load(str(render_view(cam, Path(tmp) / f"{k}.png", resolution=cell)))
+            row, col = divmod(k, columns)
+            top = (rows - 1 - row) * h
+            sheet[top : top + h, col * w : (col + 1) * w] = np.array(image.pixels[:], np.float32).reshape(h, w, 4)
+            bpy.data.images.remove(image)
+    out = bpy.data.images.new("sheet", columns * w, rows * h, alpha=True)
+    out.pixels.foreach_set(sheet.ravel())
+    out.filepath_raw, out.file_format = str(path), "PNG"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    out.save()
+    bpy.data.images.remove(out)
+    bpy.data.objects.remove(cam)
+    return path
+
+
 def render_view(camera, path: str | Path, *, resolution=(1024, 1024)) -> Path:
     """F12 through ``camera`` into ``path`` (PNG)."""
     path = Path(path).resolve()

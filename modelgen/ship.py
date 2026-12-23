@@ -22,7 +22,7 @@ import numpy as np
 
 from modelgen.asset import AssetSpec
 from modelgen.bake import Atlas, bake_atlas, make_atlas_material
-from modelgen.export import export_gltf, save_blend
+from modelgen.export import export_gltf, export_levels, save_blend
 from modelgen.form import Form, FormError
 from modelgen.gamecheck import GameReport, check_asset
 from modelgen.gameready import band_lods
@@ -42,6 +42,9 @@ class Shipped:
     atlas: Atlas | None = None
     switches: list[float] = field(default_factory=list)
     prefab: Path | None = None
+    files: list[Path] = field(default_factory=list)          # every level's file, nearest first
+    reports: list[GameReport] = field(default_factory=list)
+    armature: object | None = None
 
 
 def stray(near, far, share: float = 0.9) -> float:
@@ -62,6 +65,50 @@ def switch_distance(error: float) -> float:
     return error * SCREEN_HEIGHT / (2.0 * math.tan(math.radians(FIELD_OF_VIEW / 2.0)) * PIXELS)
 
 
+def _paint(spec: AssetSpec, forms: list[Form], materials: dict, out: Path, *, size, loose, samples, occlusion, aside=()):
+    """One layout, one bake, and what every level then wears."""
+    ensure_object_mode()
+    layout = forms[0].pack(size, loose=loose)
+    for i, form in enumerate(forms[1:], 1):
+        strange = sorted({f.chart for f in form.faces} - set(layout.rects))
+        if strange:
+            raise FormError(f"level {i} has charts the nearest level does not: {', '.join(strange)}")
+    solid = [r for r in forms[0].regions if r not in loose]
+    sitter = forms[0].only(solid).build(materials, layout, name=f"{spec.name}_bake", aside=aside)
+    atlas = bake_atlas(sitter, out / f"{spec.name.lower()}_textures", spec.name, size=size, samples=samples, occlusion=occlusion)
+    select_only(sitter)
+    bpy.ops.object.delete()
+    return layout, atlas, {**materials, **dict.fromkeys(solid, make_atlas_material(spec.name, atlas))}
+
+
+def ship_character(spec: AssetSpec, forms: list[Form], materials: dict, skeleton, clips: dict, out: str | Path, *,
+                   size: int = 1024, samples: int = 48, occlusion: float = 0.6, aside=(), blend: bool = True) -> Shipped:
+    """Build, bake, rig, animate, export and check a skinned asset from its levels.
+    ``clips`` maps a name to ``(pose_at(phase), seconds)``. Parts ``aside`` share their
+    twin's paint. Each level is a file of its own (the engine draws every skinned level
+    it finds in one) and carries the clips itself."""
+    from modelgen.animation import push_down
+    from modelgen.skeleton import build_armature, key_clip, show_pose
+
+    out = Path(out)
+    stem = spec.name.lower()
+    layout, atlas, dressed = _paint(spec, forms, materials, out, size=size, loose=(), samples=samples, occlusion=occlusion, aside=aside)
+    levels = [form.build(dressed, layout, name=f"{spec.name}_LOD{i}" if len(forms) > 1 else spec.name) for i, form in enumerate(forms)]
+    arm = build_armature(skeleton, f"{spec.name}Rig")
+    for level in levels:
+        level.parent = arm
+        level.modifiers.new("Armature", "ARMATURE").object = arm
+    for name, (pose_at, seconds) in clips.items():
+        push_down(arm, key_clip(arm, skeleton, name, pose_at, seconds=seconds))
+    show_pose(arm, skeleton, {})
+    if blend:
+        save_blend(out / f"{stem}.blend")
+    files = export_levels(out / f"{stem}.glb", levels, animation_mode="ACTIONS", sampled=False)
+    reports = [check_asset(f, spec) for f in files]
+    switches = [switch_distance(stray(levels[0], level)) for level in levels[1:]]
+    return Shipped(spec, files[0], reports[0], levels, atlas, switches, None, files, reports, arm)
+
+
 def ship_still(spec: AssetSpec, forms: list[Form], materials: dict, out: str | Path, *, size: int = 512,
                loose=(), samples: int = 48, occlusion: float = 0.6, prefab: str | None = None,
                blend: bool = True) -> Shipped:
@@ -70,18 +117,7 @@ def ship_still(spec: AssetSpec, forms: list[Form], materials: dict, out: str | P
     prefab to write beside the file."""
     out = Path(out)
     stem = spec.name.lower()
-    ensure_object_mode()
-    layout = forms[0].pack(size, loose=loose)
-    for i, form in enumerate(forms[1:], 1):
-        strange = sorted({f.chart for f in form.faces} - set(layout.rects))
-        if strange:
-            raise FormError(f"level {i} has charts the nearest level does not: {', '.join(strange)}")
-    solid = [r for r in forms[0].regions if r not in loose]
-    sitter = forms[0].only(solid).build(materials, layout, name=f"{spec.name}_bake")
-    atlas = bake_atlas(sitter, out / f"{stem}_textures", spec.name, size=size, samples=samples, occlusion=occlusion)
-    select_only(sitter)
-    bpy.ops.object.delete()
-    dressed = {**materials, **dict.fromkeys(solid, make_atlas_material(spec.name, atlas))}
+    layout, atlas, dressed = _paint(spec, forms, materials, out, size=size, loose=loose, samples=samples, occlusion=occlusion)
     levels = [form.build(dressed, layout, name=f"{spec.name}_LOD{i}" if len(forms) > 1 else spec.name)
               for i, form in enumerate(forms)]
     switches: list[float] = []
