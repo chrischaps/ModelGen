@@ -42,6 +42,11 @@ Start from `generators/keeper.py`. The order matters: fix the model before the w
 - **A face is a `Face`** (`modelgen.face`), never edits to the mesh. Hats, hair, beards and paint are placed
   from `Head` (`spot`, `over`, `round`), so they fit whoever is wearing them. Judge a face in clay first
   (`scripts/generate_face.py`): paint hides a weak shape.
+- **Somebody is a `Recipe`** (`modelgen.recipe`), one small file. Anything that makes people (page, script,
+  text) writes one and leaves what is `locked` alone; ask `sculpt.eased()` before keeping a face.
+- **The creator page shows the mesh that ships** (`modelgen.sitting`), never a likeness: a test holds the two
+  equal. Colour that paint and page share (`flushes`, `lip_colour`) has one source in `keeper.py`. Try skin
+  colours at both ends: a blush tuned on fair skin was powder on dark.
 - **Look at moving skin where it ends up, too.** An eyelid that was fine open showed three faults shut: the eye came
   through between its rings, baked shadow came down with it (`ship_character(lit=...)`), and it was
   shaded as the fold it had been (`Form.look`).

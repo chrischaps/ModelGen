@@ -203,6 +203,7 @@ def height_of(name: str) -> tuple[float, float]:
 
 
 def main() -> None:
+    global OUTPUT, LAB
     p = argparse.ArgumentParser(description="Render an exported asset in Flint.")
     p.add_argument("name", help="output/<name>.glb")
     p.add_argument("--light", action="append", choices=sorted(LIGHT), help="repeatable (default: day and dusk)")
@@ -216,8 +217,10 @@ def main() -> None:
     p.add_argument("--look", help="aim at x,y,z (engine axes) instead of the asset's middle")
     p.add_argument("--distance", type=float, help="metres from there")
     p.add_argument("--size", default="900x900")
+    p.add_argument("--from", dest="folder", type=Path, default=OUTPUT, metavar="DIR", help="where the exported files are, if not in output/")
     p.add_argument("--settle", type=float, metavar="SECONDS", help="play the scene this long and say where each --with came to rest; no pictures")
     args = p.parse_args()
+    OUTPUT, LAB = args.folder.resolve(), args.folder.resolve() / "flint"
     tall, wide = height_of(args.name)
     distance = args.distance or max(tall, wide * 2) * 2.1 * args.far
     target = tuple(float(c) for c in args.look.split(",")) if args.look else (0, tall * 0.5, 0)
