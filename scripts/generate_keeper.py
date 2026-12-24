@@ -3,7 +3,7 @@
     blender --background --python scripts/generate_keeper.py -- --stage clay [--detail 1] [--wire]
     blender --background --python scripts/generate_keeper.py -- --stage flex
     blender --background --python scripts/generate_keeper.py -- [--texture-size 1024]
-    blender --background --python scripts/generate_keeper.py -- --recipe characters/nan.toml     # somebody from tools/creator.py
+    blender --background --python scripts/generate_keeper.py -- --recipe ~/ModelGen/characters/nan.toml     # somebody from tools/creator.py
 
 ``clay`` draws the form in flat colours; ``flex`` puts it through its range of motion,
 prints the measurements and draws every trial; ``clips`` draws the moving poses. With no

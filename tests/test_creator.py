@@ -70,6 +70,13 @@ class CreatorTests(unittest.TestCase):
         self.assertEqual(self.ask("save", {"recipe": pip, "over": "oldnan"})[0], 200)
         self.assertEqual(Recipe.read(self.people / "oldnan.toml").plain(), pip)
 
+    def test_people_are_kept_outside_the_repo(self):
+        with mock.patch.dict(creator.os.environ):
+            creator.os.environ.pop("MODELGEN_CHARACTERS", None)
+            self.assertFalse(creator.kept().resolve().is_relative_to(HERE))
+            creator.os.environ["MODELGEN_CHARACTERS"] = str(self.people)
+            self.assertEqual(creator.kept(), self.people)
+
     def test_a_bad_file_does_not_hide_the_others(self):
         self.ask("save", {"recipe": {"name": "Good"}})
         (self.people / "bad.toml").write_text("name = ", encoding="utf-8")

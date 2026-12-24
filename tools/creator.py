@@ -5,7 +5,8 @@
 
 The page is ``tools/creator_page/``: a turntable, sliders, and a face that can be pulled about by hand.
 Python keeps the shape (the page is sent the mesh that ships, never a stand-in) and everybody
-is one small recipe in ``characters/`` (:mod:`modelgen.recipe`). Build runs Blender for the painted textures, checks the
+is one small recipe (:mod:`modelgen.recipe`), kept in ``~/ModelGen/characters`` and never in this repo: who somebody makes
+is their own. ``MODELGEN_CHARACTERS`` or ``--characters`` keeps them elsewhere, in a game's own repo say. Build runs Blender for the painted textures, checks the
 file and photographs it in Flint, if there is one to do it with.
 
 It answers this computer alone, and only its own page: it can write recipes and start Blender, so
@@ -427,6 +428,11 @@ class Server(ThreadingHTTPServer):
             super().handle_error(request, client_address)
 
 
+def kept() -> Path:
+    """Where recipes live when nobody says otherwise: with their maker, outside this repo."""
+    return Path(os.environ.get("MODELGEN_CHARACTERS") or Path.home() / "ModelGen" / "characters").expanduser()
+
+
 def serve(studio: Studio, port: int) -> Server:
     """On this computer alone, at ``port`` or, when that is taken, at any that is free."""
     try:
@@ -439,14 +445,14 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--port", type=int, default=8321)
     p.add_argument("--no-browser", action="store_true")
-    p.add_argument("--characters", type=Path, default=REPO_ROOT / "characters", help="where recipes are kept")
+    p.add_argument("--characters", type=Path, default=kept(), help="where recipes are kept (default: $MODELGEN_CHARACTERS, else ~/ModelGen/characters)")
     p.add_argument("--out", type=Path, default=REPO_ROOT / "output")
     p.add_argument("--workers", type=int, default=min(6, max(1, (os.cpu_count() or 2) - 2)))
     args = p.parse_args()
     studio = Studio(args.characters.resolve(), args.out.resolve(), args.workers)
     server = serve(studio, args.port)
     url = f"http://127.0.0.1:{server.server_address[1]}/"
-    print(f"The creator is at {url}  (Ctrl+C stops it)", flush=True)
+    print(f"The creator is at {url}  (Ctrl+C stops it)\nPeople are kept in {studio.folder}", flush=True)
     threading.Thread(target=lambda: (studio.grips, [plan(d) for d in DRESSES]), daemon=True).start()
     if not args.no_browser:
         webbrowser.open(url)
