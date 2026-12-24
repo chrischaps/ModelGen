@@ -879,7 +879,7 @@ def held(skeleton: Skeleton, pose, spec: KeeperSpec | None = None) -> tuple[np.n
 def keeper_spec(name: str = "Keeper") -> AssetSpec:
     from modelgen.animations.keeper_clips import CLIPS
 
-    return AssetSpec(name, "character", clips=tuple(CLIPS), sockets={"grip": tuple(fist())})
+    return AssetSpec(name, "character", clips=tuple(f"{name}_{clip}" for clip in CLIPS), sockets={"grip": tuple(fist())})
 
 
 def build_keeper(out: str | Path, spec: KeeperSpec | None = None, name: str = "Keeper", *, size: int = 1024, samples: int = 48,
@@ -892,6 +892,7 @@ def build_keeper(out: str | Path, spec: KeeperSpec | None = None, name: str = "K
     skeleton = keeper_skeleton(spec)
     forms = [keeper_form(spec, d, name) for d in range(levels)]
     twins = [p for p in forms[0].grids if p.endswith(".L")] + [f.part for f in forms[0].faces if ".L" in f.part]
-    clips = {key: (partial(pose, skeleton), seconds) for key, (pose, seconds) in CLIPS.items()}
+    # The clips are this figure's own: hips and feet are placed for these legs.
+    clips = {f"{name}_{key}": (partial(pose, skeleton), seconds) for key, (pose, seconds) in CLIPS.items()}
     return ship_character(keeper_spec(name), forms, keeper_materials(spec), skeleton, clips, out, size=size, samples=samples,
                           aside=twins)

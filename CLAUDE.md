@@ -41,6 +41,22 @@ Start from `generators/keeper.py`. The order matters: fix the model before the w
   face: the first beard was inside out and only Flint showed it (`Form.problems` now does).
 - A check that cannot fail is decoration. When adding one, break the asset and see it object.
 
+## Environment kits
+Start from `generators/quay.py`.
+- **No unwrapping and no bake**: faces are laid on the bands of one trim sheet (`modelgen.trim`)
+  at true size, so a new piece costs triangles and no texture.
+- **Pieces that must meet share one profile** (`RIM` runs straight for an edge, mitred for a corner).
+- **Test a closed loop** (`modelgen.kit.gaps`), and keep a test that breaks the loop.
+- **Ship a layout as one file.** Flint keeps textures by asset, so a file per piece loads the
+  sheet once per piece. In one file it loads once and copies of a mesh are drawn together.
+- **Put weight on it**: `flint_lab.py <name> --settle 4 --with lantern@x,y,z` plays the scene and says
+  where things came to rest.
+
+## Names are global in Flint
+Skeletal clips are kept by bare name across every loaded model. Two characters that each ship a
+`Watch` both play the last one's, and stand at the wrong height. Clips are `<Asset>_<Clip>`, and
+`check_asset` refuses others. Look at characters **together**, not only one at a time.
+
 ## Running
 - Headless via `tools/run_blender.ps1`. Tests live in `tests/` and run inside Blender
   (`tools/run_blender.ps1 tests/run_tests.py`).

@@ -30,6 +30,10 @@ engines (e.g. Flint).
 #    71 bones, Watch / WalkCycle / RaiseLight, one 1024 atlas. Also --preset mate, boy
 .\tools\run_blender.ps1 scripts\generate_keeper.py -- --stage flex
 # -> the same figure through its range of motion: a table of measurements and a picture of each
+.\tools\run_blender.ps1 scripts\generate_quay.py
+# -> a harbour kit: eight pieces on one 1024 trim sheet, laid out as an island quay in one
+#    quay.glb, seams tested, with a prefab whose collider is the stone itself
+python tools\flint_lab.py quay --sea -1.45 --settle 4 --with lantern@-1,0.6,0   # does it hold things up?
 python tools\flint_lab.py lantern      # render the exported file in Flint, day and dusk
 python tools\flint_lab.py keeper --light dusk --clip RaiseLight --at 2.3 --with lantern@0.053,1.014,-0.642,-118
 .\tools\run_blender.ps1 scripts\generate_turnaround.py -- humanoid:stylized --pose WalkCycle:9
@@ -81,6 +85,11 @@ modelgen/            package (importable from inside Blender)
   bake.py            bake_atlas(): Cycles bakes of colour / AO / roughness / normal composed
                      into base colour (AO multiplied in), normal and glTF ORM PNGs;
                      add_surface_detail() for cloth, denim and leather grain
+  trim.py            one repeating sheet for a whole kit: bands (rubble, setts, coping, timber,
+                     iron) painted as fields; quad() / wall() / paving() / beam() / turned()
+                     lay faces on a band at true size
+  kit.py             Place(piece, x, y, turns), gaps(): every open edge nothing meets,
+                     ship_layout(): one file, a node a place, a mesh a piece, one sheet
   gameready.py       make_game_ready(cage, armature): apply Mirror, unwrap, LOD0 = subdivided,
                      LOD1 = the cage, LOD2 = decimated, one atlas material, weights cleaned,
                      Flint `flint_lod` distance bands on each mesh
@@ -104,6 +113,7 @@ modelgen/            package (importable from inside Blender)
                      artist verb; new_faces(i) = what step i made; place(i) shows a step
   generators/lantern.py  storm lantern: a prop from named geometry
   generators/keeper.py   lighthouse keeper: a character from named geometry; PRESETS reshape one plan
+  generators/quay.py     harbour kit: floor, edge, corner, slip, parapet, pier, bollard, post
   animations/keeper_clips.py  watch(), walk(), raise_light() as pose_at(phase); stride()
   generators/cube.py build_cube() via bpy.ops.mesh.primitive_cube_add
   generators/stick_figure.py build_stick_figure() — box modelling from a single cube

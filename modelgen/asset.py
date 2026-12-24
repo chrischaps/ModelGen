@@ -24,6 +24,9 @@ class Engine:
     max_influences: int = 4
     # Textures are kept by name within a model: two images called the same are one.
     textures_by_name: bool = True
+    # Skeletal clips are kept by name across *every* model loaded: with two characters
+    # that each bring a "Watch", both play the last one's, on the wrong bones' lengths.
+    clips_by_name: bool = True
     # `flint_lod` bands are read on still meshes only. Several skinned levels in one
     # file all draw at once, so a character ships one file per level.
     skinned_lods: bool = False

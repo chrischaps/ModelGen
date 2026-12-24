@@ -139,7 +139,7 @@ class ShipTests(unittest.TestCase):
             left = [p for r in made.reports for p in r.problems if "texels a metre" not in p]
             self.assertEqual(left, [])
             self.assertEqual(len(made.files), 2)
-            self.assertEqual(set(made.report.animations), set(CLIPS))
+            self.assertEqual(set(made.report.animations), {f"{made.spec.name}_{c}" for c in CLIPS})
             self.assertLessEqual(made.report.bones, BUDGETS["character"].bones)
 
 

@@ -152,6 +152,11 @@ def check_asset(path: str | Path, spec: AssetSpec) -> GameReport:
         levels = sum(1 for m in report.meshes if m.lod)
         if levels < limits.levels:
             report.problems.append(f"{levels or 1} level(s) of detail; a {spec.kind} needs {limits.levels}")
+    if ENGINE.clips_by_name and any(m.skinned for m in report.meshes):
+        common = [c for c in report.animations if not c.startswith(f"{spec.name}_")]
+        if common:
+            report.problems.append(f"clip {', '.join(common)}: the engine keeps clips by name across all models, so another "
+                                   f"character's would replace it; call it {spec.name}_{common[0]}")
     return report
 
 
