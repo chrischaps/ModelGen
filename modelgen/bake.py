@@ -32,6 +32,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+import math
 import bpy
 import numpy as np
 
@@ -214,12 +215,14 @@ class _shown_as_light:
 
 
 def bake_atlas(obj, out_dir: str | Path, name: str | None = None, *, size: int = 1024, samples: int = 24,
-               occlusion: float = 0.65, margin: int = 8) -> Atlas:
+               occlusion: float = 0.65, margin: int = 8, lit=()) -> Atlas:
     """Bake ``obj``'s materials into one texture set over its UVs and write the
     PNGs into ``out_dir`` as ``<name>_basecolor/_normal/_orm.png``, plus
     ``_emission.png`` when a material glows.
     ``occlusion`` is how strongly ambient occlusion darkens the base colour
     (0 leaves it out); ``margin`` is the bleed past each island in pixels.
+    ``lit`` lifts it where something moves: ``((x, y, w, h), least)`` in 0..1, the least light
+    that rectangle may keep. A crease that opens must not bring its shadow with it.
     The materials themselves are left as they were."""
     if not obj.data.uv_layers:
         raise ValueError(f"{obj.name} has no UVs to bake into")
@@ -267,6 +270,9 @@ def bake_atlas(obj, out_dir: str | Path, name: str | None = None, *, size: int =
     # Compose. A byte image holds display (sRGB) values, so the occlusion is
     # multiplied in linear light and the result encoded again.
     ao = _pixels(shadow)[..., :1]
+    for (x, y, w, h), least in lit:
+        part = np.s_[int(y * size):math.ceil((y + h) * size), int(x * size):math.ceil((x + w) * size)]
+        ao[part] = least + (1.0 - least) * ao[part]
     base = _pixels(color)
     base[..., :3] = _to_display(_to_linear(base[..., :3]) * (1.0 - occlusion + occlusion * ao))
     base[..., 3] = 1.0

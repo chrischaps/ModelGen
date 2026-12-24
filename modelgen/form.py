@@ -167,6 +167,7 @@ class Form:
     faces: list[Face] = field(default_factory=list)
     charts: dict[str, Chart] = field(default_factory=dict)
     hard: set[tuple[int, int]] = field(default_factory=set)
+    looks: list[tuple[set[int], dict[int, np.ndarray]]] = field(default_factory=list)
     part_of: list[str] = field(default_factory=list)
     station: list[float] = field(default_factory=list)
     around: list[float] = field(default_factory=list)
@@ -195,6 +196,13 @@ class Form:
         for a, b in zip(ring, ring[1:] + (ring[:1] if closed else [])):
             if a != b:
                 self.hard.add((min(a, b), max(a, b)))
+
+    def look(self, within, toward: dict) -> None:
+        """Say which way the skin is shaded, on faces whose corners are all in ``within``:
+        ``toward`` maps a vertex to its normal. For skin that is folded away at rest and
+        unrolls when it moves (an eyelid): its own normal is the fold's, and goes with it.
+        Told and untold faces only differ across a hard edge; without one they blend."""
+        self.looks.append((set(within), {v: _unit(np.asarray(d, float)) for v, d in toward.items()}))
 
     def chart(self, name: str, width: float, height: float, density: float = 1.0) -> str:
         """Declare a chart. Repeated parts may share one: same name, same texels."""
@@ -402,6 +410,7 @@ class Form:
         for face in self.faces:
             face.verts = tuple(swap.get(v, v) for v in face.verts)
         self.hard = {tuple(sorted((swap.get(a, a), swap.get(b, b)))) for a, b in self.hard}
+        self.looks = [({swap.get(v, v) for v in within}, {swap.get(v, v): d for v, d in toward.items()}) for within, toward in self.looks]
 
     # --- questions ----------------------------------------------------------------
 
@@ -516,6 +525,12 @@ class Form:
         hard = {tuple(sorted((new[a], new[b]))) for a, b in self.hard if a in new and b in new}
         for edge in mesh.edges:
             edge.use_edge_sharp = tuple(sorted(edge.vertices)) in hard
+        if self.looks:
+            told = []          # a zero stands for the surface's own
+            for f in self.faces:
+                here = {v: d for within, toward in self.looks if within.issuperset(f.verts) for v, d in toward.items()}
+                told += [tuple(here.get(v, (0.0, 0.0, 0.0))) for v in f.verts]
+            mesh.normals_split_custom_set(told)
         for key, values in (("station", self.station), ("around", self.around)):
             mesh.attributes.new(key, "FLOAT", "POINT").data.foreach_set("value", [values[v] for v in used])
         # The same two numbers per corner, where a part that closes on itself runs on to

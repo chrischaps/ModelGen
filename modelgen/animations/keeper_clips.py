@@ -28,9 +28,27 @@ def _hold(phase: float, start: float, up: float, down: float, end: float) -> flo
     return _ease((phase - start) / (up - start)) * (1 - _ease((phase - down) / (end - down)))
 
 
-def _blink(phase: float, *times: float, length: float = 0.018) -> Pose:
-    shut = max(max(0.0, 1 - abs((phase - t + 0.5) % 1.0 - 0.5) / length) for t in times)
-    return both({"lid.R": Move(turn("x", -58.0 * min(1.0, shut * 1.6)))})
+def _climb(skeleton: Skeleton, lid: str) -> float:
+    """Degrees above level that a lid's edge stands at rest, seen from the middle of its eye."""
+    d = skeleton[lid].direction
+    return math.degrees(math.atan2(d[2], d[1]))
+
+
+def blink(skeleton: Skeleton, shut: float) -> Pose:
+    """Close the eyes by ``shut`` (0..1): the upper lid does most of it, and they meet low."""
+    pose = {}
+    for tag in (".R", ".L"):
+        up, low = _climb(skeleton, "lid" + tag), _climb(skeleton, "lid_low" + tag)
+        meet = low + 0.22 * (up - low)
+        # A skinned lid falls short of its bone, so it goes further; and it is flat between its rings, so it rides out over the ball.
+        out = 0.05 * float(np.linalg.norm(np.subtract(skeleton["lid" + tag].tail, skeleton["lid" + tag].head)))
+        pose["lid" + tag] = Move(turn("x", 1.22 * (meet - up) * shut), np.array([0.0, out * shut, 0.0]))
+        pose["lid_low" + tag] = Move(turn("x", (meet - low) * shut))
+    return pose
+
+
+def _blink(skeleton: Skeleton, phase: float, *times: float, length: float = 0.018) -> Pose:
+    return blink(skeleton, min(1.0, 1.6 * max(max(0.0, 1 - abs((phase - t + 0.5) % 1.0 - 0.5) / length) for t in times)))
 
 
 def _legs(skeleton: Skeleton, hips: Move, right: dict, left: dict) -> Pose:
@@ -68,7 +86,7 @@ def watch(skeleton: Skeleton, phase: float) -> Pose:
         trunk(bend=3.0 - 2.0 * breath, lean=1.8 * sway),
         {"chest": Move(scale=np.array([1 + 0.012 * breath, 1 + 0.022 * breath, 1.0]))},
         look(down=2.0 - 1.5 * breath, left=gaze, tilt=-1.2 * sway), rest, both(grip(s, 0.30)),
-        both({"eye.R": Move(turn("z", 0.0))}), _blink(phase, 0.13, 0.55, 0.59),
+        both({"eye.R": Move(turn("z", 0.0))}), _blink(s, phase, 0.13, 0.55, 0.59),
         both({"brow.R": Move(shift=np.array([0.0, 0.0, 0.0015 * breath]))}),
     )
 
@@ -76,7 +94,10 @@ def watch(skeleton: Skeleton, phase: float) -> Pose:
 # --- Walk ---------------------------------------------------------------------------------------
 
 STANCE = 0.60          # the share of a cycle each foot is down
-STEP = 0.42            # metres a planted foot travels under the keeper
+STEP = 0.54            # metres a planted foot travels under the keeper
+# Degrees the knee is bent while its foot is down: nearly straight as the heel lands, giving
+# as it takes the weight, straight again as the body goes over it.
+KNEE = ((0.0, 5.0), (0.07, 14.0), (0.16, 13.0), (0.27, 6.0))
 
 
 def _foot(skeleton: Skeleton, p: float) -> dict:
@@ -107,15 +128,46 @@ def _foot(skeleton: Skeleton, p: float) -> dict:
     return dict(ankle=where + (-0.012, 0, 0), pitch=pitch, toes=ta * (1 - _ease(u * 2.5)), spin=7)
 
 
+def _round(keys, t: float, period: float) -> float:
+    """A smooth curve through (time, value) ``keys`` that repeats every ``period``."""
+    x, y = np.array([k[0] for k in keys]), np.array([k[1] for k in keys])
+    x, y = np.concatenate([x - period, x, x + period]), np.concatenate([y, y, y])
+    slope = np.gradient(y, x)
+    t = t % period
+    i = int(np.searchsorted(x, t, side="right")) - 1
+    h, u = x[i + 1] - x[i], (t - x[i]) / (x[i + 1] - x[i])
+    return float((2 * u**3 - 3 * u**2 + 1) * y[i] + (u**3 - 2 * u**2 + u) * h * slope[i]
+                 + (3 * u**2 - 2 * u**3) * y[i + 1] + (u**3 - u**2) * h * slope[i + 1])
+
+
+def _walking_hips(skeleton: Skeleton, phase: float) -> Move:
+    """How the hips turn, tilt and shift in a walk, before they are given a height."""
+    c = lambda lag: math.cos(TAU * (phase - lag))                                     # noqa: E731
+    roll = c(0.30)                                          # +1 with all his weight on the right leg
+    return Move(turn("z", 7.0 * c(0.02)) @ turn("y", -3.6 * roll) @ turn("x", -3.0), _stature(skeleton)[0] * np.array([0.024 * roll, 0.0, 0.0]))
+
+
+def _drop(skeleton: Skeleton, phase: float, bend: float) -> float:
+    """How far the hips must come down at ``phase`` for the right knee to be ``bend``
+    degrees bent with its foot where the walk puts it."""
+    hip, knee, foot = (np.asarray(skeleton[b].head) for b in ("thigh.R", "shin.R", "foot.R"))
+    a, b = np.linalg.norm(knee - hip), np.linalg.norm(foot - knee)
+    leg = math.sqrt(a * a + b * b + 2 * a * b * math.cos(math.radians(bend)))
+    hips, centre = _walking_hips(skeleton, phase), np.asarray(skeleton["hips"].head)
+    socket = centre + hips.shift + hips.rotate @ (hip - centre)
+    off = np.asarray(_foot(skeleton, phase)["ankle"]) - socket
+    return -float(off[2] + math.sqrt(leg**2 - off[0] ** 2 - off[1] ** 2))
+
+
 def walk(skeleton: Skeleton, phase: float) -> Pose:
     """A solid man on uneven ground: a roll from side to side, arms a little out."""
     s = skeleton
     c = lambda lag=0.0: math.cos(TAU * (phase - lag))                                 # noqa: E731
-    # Over a straight leg in the middle of a step, down between two in the change: the
-    # head draws a wave. Too low throughout and he creeps.
-    dip = -0.0225 - 0.0165 * math.cos(2 * TAU * (phase - 0.05))
-    roll = c(0.30)                                          # +1 with all his weight on the right leg
-    hips = Move(turn("z", 7.0 * c(0.02)) @ turn("y", -3.6 * roll) @ turn("x", -3.0), _stature(s)[0] * np.array([0.024 * roll, 0.0, dip]))
+    # The body rides over each leg as over a stilt. Its height comes from the leg, so it
+    # lands straight whoever's it is; a set drop had every heel landing on a bent knee.
+    dip = _round([(p, _drop(s, p, bend)) for p, bend in KNEE], phase, 0.5)
+    hips = _walking_hips(s, phase)
+    hips = Move(hips.rotate, hips.shift - np.array([0.0, 0.0, dip]))
     swing = c(0.04)                                         # right leg ahead, so right arm behind
     drag = c(0.11)                                          # the forearm and hand are late
 
@@ -126,7 +178,7 @@ def walk(skeleton: Skeleton, phase: float) -> Pose:
         {"hips": hips}, _legs(s, hips, _foot(s, phase), _foot(s, (phase + 0.5) % 1.0)),
         trunk(bend=6.0 + 1.5 * math.cos(2 * TAU * (phase - 0.12)), lean=3.0 * c(0.34), twist=-13.0 * c(0.06)),
         look(down=-4.0 - 2.0 * math.cos(2 * TAU * (phase - 0.18)), left=6.0 * c(0.08), tilt=-2.6 * c(0.36)),
-        limb(-swing, -drag), mirrored(limb(swing, drag)), _blink(phase, 0.62, length=0.05),
+        limb(-swing, -drag), mirrored(limb(swing, drag)), _blink(s, phase, 0.62, length=0.05),
     )
 
 
@@ -152,7 +204,7 @@ def raise_light(skeleton: Skeleton, phase: float) -> Pose:
         trunk(bend=3.0 + 7.0 * late, twist=11.0 * late), look(down=2.0 - 8.0 * late, left=search - 8.0 * late, tilt=3.0 * late),
         lift, mirrored(merge(shade, grip(s, 0.35))),
         both({"brow.R": Move(turn("y", 0.0), np.array([0.0, 0.0, 0.0045 * late]))}),
-        both({"lid.R": Move(turn("x", 10.0 * late))}), _blink(phase, 0.05, 0.63, 0.97, length=0.014),
+        both({"lid.R": Move(turn("x", 10.0 * late))}), _blink(s, phase, 0.05, 0.63, 0.97, length=0.014),
     )
 
 

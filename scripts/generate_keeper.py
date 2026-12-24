@@ -32,11 +32,16 @@ from modelgen.scene import reset_scene  # noqa: E402
 
 NAVY, DRAB = (0.10, 0.16, 0.26), (0.16, 0.14, 0.12)
 CLAY = {"knit": NAVY, "sleeve": NAVY, "collar": NAVY, "canvas": DRAB, "leg": DRAB, "rubber": (0.42, 0.26, 0.06), "sole": (0.05, 0.05, 0.05),
-        "skin": (0.62, 0.36, 0.26), "hair": (0.65, 0.62, 0.58), "eye": (0.90, 0.90, 0.88), "wool": (0.45, 0.10, 0.06)}
-BODY = (0, 0, 0.87)
-SHOTS = {"clay": (Shot(BODY, (0, 1, 0), 1.85), Shot(BODY, (0.7, 0.7, 0.12), 1.85), Shot(BODY, (1, 0, 0), 1.85),
-                  Shot(BODY, (-0.5, -0.8, 0.15), 1.85), Shot((0, 0, 1.5), (0.45, 0.85, 0.05), 0.52),
-                  Shot((0.55, 0, 0.86), (0.25, 0.8, 0.55), 0.40))}
+        "skin": (0.62, 0.36, 0.26), "lips": (0.50, 0.20, 0.16), "hair": (0.65, 0.62, 0.58), "eye": (0.90, 0.90, 0.88), "wool": (0.45, 0.10, 0.06)}
+
+
+def clay_shots(skeleton):
+    """The whole figure from four sides, then the face from three."""
+    tall = 1.05 * skeleton["head"].tail[2]
+    eye, chin = skeleton["eye.R"].head[2], skeleton["jaw"].tail[2]
+    body, face, size = (0, 0, 0.5 * tall), (0, 0.03, 0.6 * eye + 0.4 * chin), 3.6 * (eye - chin)
+    return (*(Shot(body, d, 1.12 * tall) for d in ((0, 1, 0), (0.7, 0.7, 0.12), (-0.5, -0.8, 0.15))),
+            *(Shot(face, d, size) for d in ((0, 1, 0), (0.6, 0.8, 0.05), (1, 0, 0))))
 
 
 def clay(form, *, wire: bool = False):
@@ -85,7 +90,7 @@ def main() -> None:
     world.color = (0.55, 0.55, 0.55)
     bpy.context.scene.world = world
     if args.stage == "clay":
-        print(f"[modelgen] wrote {contact_sheet(SHOTS['clay'], args.out / f'{args.preset}_clay{args.detail}.png')}")
+        print(f"[modelgen] wrote {contact_sheet(clay_shots(K.keeper_skeleton(spec)), args.out / f'{args.preset}_clay{args.detail}.png')}")
         return
 
     skeleton = K.keeper_skeleton(spec)

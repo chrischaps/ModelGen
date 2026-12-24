@@ -39,6 +39,12 @@ Start from `generators/keeper.py`. The order matters: fix the model before the w
   made at run time leaves them behind.
 - **Run `--stage flex` and look at the pictures**, then in Flint. Blender draws both sides of a
   face: the first beard was inside out and only Flint showed it (`Form.problems` now does).
+- **A face is a `Face`** (`modelgen.face`), never edits to the mesh. Hats, hair, beards and paint are placed
+  from `Head` (`spot`, `over`, `round`), so they fit whoever is wearing them. Judge a face in clay first
+  (`scripts/generate_face.py`): paint hides a weak shape.
+- **Look at moving skin where it ends up, too.** An eyelid that was fine open showed three faults shut: the eye came
+  through between its rings, baked shadow came down with it (`ship_character(lit=...)`), and it was
+  shaded as the fold it had been (`Form.look`).
 - A check that cannot fail is decoration. When adding one, break the asset and see it object.
 
 ## Environment kits
