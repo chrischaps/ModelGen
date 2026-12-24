@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import random
 
+from dataclasses import replace
+
 from modelgen.face import BROAD, CONTROLS, FINE, Face
 
 CAST: dict[str, Face] = {
@@ -70,3 +72,31 @@ def extreme(seed: int) -> Face:
     v = {n: dice.choice((CONTROLS[n].low, CONTROLS[n].high)) for n in FINE}
     v |= {n: dice.uniform(CONTROLS[n].low, CONTROLS[n].high) for n in BROAD}
     return Face.of(v)
+
+
+# Clothes and colouring for strangers, as they look on a screen.
+SKINS = ("#f3d3c0", "#eabf9f", "#dfa988", "#c98f6b", "#b27a55", "#93603f", "#74482f", "#573423", "#3f261b")
+HAIRS = ("#17120f", "#2b1c14", "#4a2e1c", "#6e4526", "#8c3f1c", "#a9743b", "#cfa562")
+GREYS = ("#8d8780", "#b9b3aa", "#dcd8cf")
+IRISES = ("#3b2415", "#5b3a1c", "#6d6b34", "#4d7a72", "#3f6f94", "#7f8f99")
+KNITS = ("#3b4c61", "#6e6a5b", "#9c3b2b", "#c69a3f", "#e0d6c2", "#46604f", "#7a4a5e", "#2f3338", "#8fa3a8")
+CLOTHS = ("#453f39", "#2f3a4c", "#5f5a4e", "#6a4a34", "#37423a")
+RUBBERS = ("#84673c", "#2f3a33", "#c79a2e", "#34363a", "#7b3527")
+
+
+def dressed(face: Face, seed: int):
+    """A body, clothes and colouring to go with a face: children are small, the old go grey."""
+    from modelgen.generators.keeper import BODY, KeeperSpec
+    from modelgen.recipe import light_of
+
+    dice = random.Random(f"clothes {seed}")
+    young, old, heavy, rugged = face.youth, face.years, face["weight"], face["rugged"]
+    body = {"height": 1 - 0.34 * young - 0.05 * old + 0.03 * rugged + dice.gauss(0, 0.025), "legs": 0.98 - 0.16 * young + dice.gauss(0, 0.06),
+            "girth": 0.97 + 0.17 * heavy + dice.gauss(0, 0.03), "shoulders": 0.97 + 0.07 * rugged - 0.07 * young + dice.gauss(0, 0.02),
+            "head": 1.29 + 0.36 * young + dice.gauss(0, 0.03)}
+    skin = dice.randrange(len(SKINS))
+    hair = dice.choice(GREYS if dice.random() < old * 1.3 else HAIRS[:3] if skin > 4 else HAIRS)     # any may be chosen by hand
+    wears = {"skin": SKINS[skin], "hair": hair, "iris": dice.choice(IRISES), "cap": dice.choice(KNITS), "sweater": dice.choice(KNITS),
+             "trousers": dice.choice(CLOTHS), "boots": dice.choice(RUBBERS)}
+    beard = face["age"] > 24 and rugged > 0.1 and dice.random() < 0.55
+    return replace(KeeperSpec(), face=face, beard=beard, **{k: BODY[k].hold(v) for k, v in body.items()}, **{k: light_of(v) for k, v in wears.items()})

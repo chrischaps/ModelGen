@@ -3,6 +3,7 @@
     blender --background --python scripts/generate_keeper.py -- --stage clay [--detail 1] [--wire]
     blender --background --python scripts/generate_keeper.py -- --stage flex
     blender --background --python scripts/generate_keeper.py -- [--texture-size 1024]
+    blender --background --python scripts/generate_keeper.py -- --recipe ~/ModelGen/characters/nan.toml     # somebody from tools/creator.py
 
 ``clay`` draws the form in flat colours; ``flex`` puts it through its range of motion,
 prints the measurements and draws every trial; ``clips`` draws the moving poses. With no
@@ -28,6 +29,7 @@ from modelgen.generators import keeper as K  # noqa: E402
 from modelgen.generators.lantern import LanternSpec  # noqa: E402
 from modelgen.materials import MaterialSpec, make_material_from_spec  # noqa: E402
 from modelgen.preview import Shot, contact_sheet, setup_studio  # noqa: E402
+from modelgen.recipe import Recipe  # noqa: E402
 from modelgen.scene import reset_scene  # noqa: E402
 
 NAVY, DRAB = (0.10, 0.16, 0.26), (0.16, 0.14, 0.12)
@@ -57,6 +59,7 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--stage", choices=["clay", "flex", "clips", "ship"], default="ship")
     p.add_argument("--preset", choices=sorted(K.PRESETS), default="keeper")
+    p.add_argument("--recipe", type=Path, help="somebody's recipe, instead of a preset")
     p.add_argument("--texture-size", type=int, default=1024)
     p.add_argument("--samples", type=int, default=48)
     p.add_argument("--detail", type=int, default=0)
@@ -64,10 +67,11 @@ def main() -> None:
     p.add_argument("--only", help="flex: just the trials whose name contains this (or, with commas, any of these), seen closer and from two sides")
     p.add_argument("--out", type=Path, default=REPO_ROOT / "output")
     args = p.parse_args(sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else [])
-    spec = K.PRESETS[args.preset]
+    recipe = Recipe.read(args.recipe) if args.recipe else Recipe(args.preset, K.PRESETS[args.preset])
+    spec = recipe.spec
     reset_scene()
     if args.stage == "ship":
-        made = K.build_keeper(args.out, spec, args.preset.capitalize(), size=args.texture_size, samples=args.samples)
+        made = K.build_keeper(args.out, spec, recipe.asset, size=args.texture_size, samples=args.samples)
         for report in made.reports:
             print("[modelgen] " + report.summary().replace("\n", "\n[modelgen] "))
         print(f"[modelgen] the lighter level may take over at {', '.join(f'{d:.0f} m' for d in made.switches)}")
@@ -77,6 +81,8 @@ def main() -> None:
               f"--with lantern@{where[0]:.3f},{where[1] - LanternSpec().sockets['grip'][2]:.3f},{where[2]:.3f},{yaw:.0f}")
         if not all(r.ok for r in made.reports):
             raise SystemExit(1)
+        if args.recipe:                                    # beside the file, what it was made from
+            (args.out / f"{recipe.stem}.recipe.toml").write_text(recipe.text(), encoding="utf-8")
         return
     form = K.keeper_form(spec, args.detail)
     print(f"[modelgen] {form.triangles} triangles")
@@ -90,7 +96,7 @@ def main() -> None:
     world.color = (0.55, 0.55, 0.55)
     bpy.context.scene.world = world
     if args.stage == "clay":
-        print(f"[modelgen] wrote {contact_sheet(clay_shots(K.keeper_skeleton(spec)), args.out / f'{args.preset}_clay{args.detail}.png')}")
+        print(f"[modelgen] wrote {contact_sheet(clay_shots(K.keeper_skeleton(spec)), args.out / f'{recipe.stem}_clay{args.detail}.png')}")
         return
 
     skeleton = K.keeper_skeleton(spec)
@@ -115,7 +121,7 @@ def main() -> None:
     if args.stage == "clips" and not args.only:
         views = [(1, 0.35, 0.12)]
     shots = [Shot((0, 0.05, 0.90), views[k % len(views)], 2.15 if not args.only else 1.9) for k in range(len(trials))]
-    sheet = contact_sheet(shots, args.out / f"{args.preset}_{args.stage}{args.detail}.png", cell=(400, 460) if not args.only else (520, 640),
+    sheet = contact_sheet(shots, args.out / f"{recipe.stem}_{args.stage}{args.detail}.png", cell=(400, 460) if not args.only else (520, 640),
                           columns=4 if not args.only else 3, before=before)
     print(f"[modelgen] wrote {sheet}")
 

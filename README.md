@@ -10,6 +10,28 @@ engines (e.g. Flint).
 - Blender 4.5+ (tested on 5.2 LTS), installed under `C:\Program Files\Blender Foundation\`
   or pointed to via `$env:BLENDER`.
 
+## Make somebody
+```powershell
+python tools\creator.py
+```
+opens a page on this computer: somebody on a turntable, with sliders beside them. Pull on the face to
+shape it, drag beside it to turn it. Lock what you like, then ask for *Someone else* or *Nine more like
+this*. Save writes one small recipe to `~/ModelGen/characters`,
+outside this repo (set `MODELGEN_CHARACTERS` or pass `--characters` to keep them elsewhere, in a game's repo say); Build has Blender paint them, checks the file and
+photographs it in Flint, in about a minute. It needs Python 3.11+ with numpy.
+
+```toml
+name = "Old Nan"          # oldnan.toml: edit it by hand, or open it on the page again
+[face]
+age = 84
+mouth_corners = 1
+[colours]
+cap = "#a5421f"
+```
+```powershell
+.\tools\run_blender.ps1 scripts\generate_keeper.py -- --recipe $HOME\ModelGen\characters\oldnan.toml     # the same build, without the page
+```
+
 ## Usage
 ```powershell
 .\tools\run_blender.ps1 scripts\generate_cube.py -- --size 2 --out output
@@ -78,7 +100,11 @@ modelgen/            package (importable from inside Blender)
   head.py            Head(face): bones and soft tissue blended as a distance field, and one fixed
                      mesh plan cast onto it: skin, lids, lips, ears, eyes. Weights are measured
                      once and serve everybody; faults() finds folds and eyes through lids
-  cast.py            twelve people as recipes; anybody(seed) makes a stranger
+  cast.py            twelve people as recipes; anybody(seed) makes a stranger, dressed() clothes them
+  recipe.py          Recipe: somebody as one small TOML file, which the page, scripts and hands all edit
+  sculpt.py          shaping by hand: Grips (how far each control moves each point), pull() a point
+                     somewhere and find the controls that take it there, eased(), like()
+  sitting.py         sit(spec, dress): the mesh that ships with flat colour, in 0.2 s and without Blender
   scene.py           reset_scene(), select_only(), edit-mode vocabulary:
                      select_faces_by_normal(), extrude_faces(), scale_selection(),
                      bevel_edges(), add_modifier(), shade_smooth()
@@ -134,7 +160,7 @@ modelgen/            package (importable from inside Blender)
                      a face, hair and clothes; humanoid_joints(), rig_humanoid_figure(),
                      build_game_humanoid() for the whole pipeline; PRESETS
 scripts/             entrypoints run via `blender --background --python`
-tools/               run_blender.ps1 launcher
+tools/               run_blender.ps1 launcher, flint_lab.py, creator.py (its page is creator_page/)
 tests/               unittest suite, run via tests/run_tests.py inside Blender
 output/              generated files (gitignored)
 ```

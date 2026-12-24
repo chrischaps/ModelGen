@@ -33,7 +33,7 @@ from pathlib import Path
 import numpy as np
 
 from modelgen.asset import AssetSpec
-from modelgen.face import Face
+from modelgen.face import Control, Face
 from modelgen.form import Form
 from modelgen.head import Head, head_of, plain_head
 from modelgen.skeleton import Bone, Skeleton
@@ -90,6 +90,15 @@ class KeeperSpec:
         z = np.where(z < hip, z * self.legs, z + hip * (self.legs - 1))
         return np.stack([x, y, z], axis=1) * self.height
 
+
+# How far each proportion may go. Every corner of this is put through the range of motion.
+BODY: dict[str, Control] = {c.name: c for c in (
+    Control("height", "body", "small", "tall", 0.62, 1.12, 1.0),
+    Control("legs", "body", "short legs", "long legs", 0.78, 1.16, KeeperSpec.legs),
+    Control("girth", "body", "slight", "stout", 0.76, 1.24, KeeperSpec.girth),
+    Control("shoulders", "body", "narrow shoulders", "broad shoulders", 0.84, 1.10, KeeperSpec.shoulders),
+    Control("head", "body", "small head", "big head", 1.12, 1.62, KeeperSpec.head),
+)}
 
 # The same plan, three people. Everything but these numbers is shared.
 PRESETS: dict[str, KeeperSpec] = {
@@ -401,9 +410,13 @@ def _trunk(form: Form, step: int, head: Head) -> None:
     # The roll-neck swells out of the last ring, up the outside and over into the neck.
     roll = [section((0.066 + d, z - 0.012), (-0.076 - d, z + 0.012), 0.074 + d, 24, step=step)
             for d, z in ((0.015, 1.327), (0.021, 1.346), (0.017, 1.375), (0.008, 1.384), (0.000, 1.374))]
-    # It ends against the neck, whoever's that is: a thin one would leave a hole to look down.
-    roll.append(head.round(math.pi - math.tau * np.arange(0, 24, step) / 24, 1.348, -0.0015))
+    roll.append(collar_end(head, step))
     form.grid("collar", [np.array([form.points[v] for v in body.ring(-1)]), *roll], region="collar", wrap=True, first=body.ring(-1))
+
+
+def collar_end(head: Head, step: int) -> np.ndarray:
+    """The roll-neck ends against the neck, whoever's that is: a thin one would leave a hole to look down."""
+    return head.round(math.pi - math.tau * np.arange(0, 24, step) / 24, 1.348, -0.0015)
 
 
 def _shares(rows) -> np.ndarray:
@@ -537,6 +550,38 @@ def _cap(form: Form, step: int, head: Head) -> None:
 # --- Paint ---------------------------------------------------------------------------------------
 
 
+RED = (0.66, 0.155, 0.095)
+FAIR = (0.50, 0.24, 0.14)       # skin at least this light takes a flush at its full strength
+
+
+def under(skin, colour, how: float = 1.0) -> tuple[float, float, float]:
+    """``colour`` as it shows through this skin. Blood under fair skin is lighter than under dark,
+    where the same red laid on flat would look like powder."""
+    light = lambda c: 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]                   # noqa: E731
+    much = min(1.0, light(skin) / light(FAIR)) ** how
+    return tuple(c * much for c in colour)
+
+
+def flushes(spec: KeeperSpec) -> list[tuple]:
+    """Where a face is not the colour of its skin: (colour, middle, radii, how much, core). Paint
+    dabs it on, and the creator page tints its flat colours with the same."""
+    head, k = head_of(spec.face), spec.head * spec.height
+    at = lambda name, *shift: tuple(float(c) for c in spec.place(head.spot(name) + np.array(shift or (0, 0, 0)))[0])      # noqa: E731
+    red, tired, dark = under(spec.skin, RED), under(spec.skin, (0.36, 0.145, 0.105)), under(spec.skin, (0.10, 0.035, 0.028), 0.5)
+    return [
+        (red, at("cheek", 0, 0, 0.004), (0.030 * k, 0.05, 0.022 * k), 0.45, 0.0),
+        (red, at("nose"), (0.018 * k, 0.026 * k, 0.018 * k), 0.50, 0.0),
+        (red, at("ear"), (0.03 * k, 0.05, 0.04 * k), 0.40, 0.0),
+        (tired, at("eye", 0, 0.012, 0), (0.024 * k, 0.05, 0.018 * k), 0.28, 0.3),
+        (dark, at("nostril"), (0.0052 * k, 0.0075 * k, 0.0048 * k), 0.85, 0.35),
+    ]
+
+
+def lip_colour(spec: KeeperSpec) -> tuple[float, float, float]:
+    """The skin's own colour, gone to blood."""
+    return tuple(a + (b - a) * 0.62 for a, b in zip(spec.skin, under(spec.skin, (0.46, 0.125, 0.095), 0.6)))
+
+
 def keeper_materials(spec: KeeperSpec | None = None) -> dict:
     """A painted material for each region. Knit is drawn on the garment (station and
     around), faces are painted in space, where the features are."""
@@ -620,12 +665,8 @@ def keeper_materials(spec: KeeperSpec | None = None) -> dict:
     # A face that has faced the weather.
     p = canvas("skin", spec.skin, 0.52)
     p.shade(p.remap(p.noise(30.0, detail=3.0), 0.90, 1.08))
-    red = (0.66, 0.155, 0.095)
-    p.tint(red, p.spot(here("cheek", 0, 0, 0.004), (0.030 * k, 0.05, 0.022 * k)), 0.45)
-    p.tint(red, p.spot(here("nose"), (0.018 * k, 0.026 * k, 0.018 * k)), 0.50)
-    p.tint(red, p.spot(here("ear"), (0.03 * k, 0.05, 0.04 * k)), 0.40)
-    p.tint((0.36, 0.145, 0.105), p.spot(here("eye", 0, 0.012, 0), (0.024 * k, 0.05, 0.018 * k), core=0.3), 0.28)
-    p.tint((0.10, 0.035, 0.028), p.spot(here("nostril"), (0.0052 * k, 0.0075 * k, 0.0048 * k), core=0.35), 0.85)
+    for colour, middle, radii, much, core in flushes(spec):
+        p.tint(colour, p.spot(middle, radii, core=core), much)
     age = float(spec.face.years)
     brow = here("brow")
     lines = p.both(p.spot((0.0, brow[1], brow[2] + 0.017 * k), (0.052 * k, 0.05 * k, 0.017 * k), core=0.5), p.wave(p.axis("z"), 1 / 0.0085 / k))
@@ -635,19 +676,18 @@ def keeper_materials(spec: KeeperSpec | None = None) -> dict:
     p.shade(0.78, p.both(p.spot(at(*NECK), (0.12, 0.12, 0.07)), 1.0))
     for name, finger in fingers().items():
         for joint in finger["joints"][:2]:
-            p.tint(red, p.spot(at(*(np.asarray(joint) + ARM_BACK * finger["radius"])), (0.017, 0.017, 0.017)), 0.38)
+            p.tint(under(spec.skin, RED), p.spot(at(*(np.asarray(joint) + ARM_BACK * finger["radius"])), (0.017, 0.017, 0.017)), 0.38)
         tip = np.asarray(finger["joints"][3])
         back = ARM_BACK if name != "thumb" else ARM_BACK * 0.75 + FORWARD * 0.5
         nail = p.spot(at(*(tip - ARM * 0.006 + back * finger["radius"] * 0.85)), (0.0085, 0.0085, 0.0085), core=0.6)
-        p.tint((0.78, 0.50, 0.40), nail, 0.75)
+        p.tint(under(spec.skin, (0.78, 0.50, 0.40), 0.35), nail, 0.75)
     p.roughness(p.remap(p.noise(80.0), 0.46, 0.60))
     p.bump(p.math("ADD", p.math("MULTIPLY", lines, 0.6), p.math("MULTIPLY", crow, 0.5)), 0.5 * age, 0.0016)
     p.bump(p.cells(300.0), 0.10, 0.0008)
     p.finish()
 
     # Lips: the skin's own colour, gone to blood; dark inside.
-    red_of = lambda c, r, much: tuple(a + (b - a) * much for a, b in zip(c, r))           # noqa: E731
-    p = canvas("lips", red_of(spec.skin, (0.46, 0.125, 0.095), 0.62), 0.42)
+    p = canvas("lips", lip_colour(spec), 0.42)
     p.shade(p.remap(p.noise(150.0, stretch=(1.0, 1.0, 0.2), detail=2.0), 0.86, 1.10))
     p.shade(0.10, p.step(p.along("station"), 0.80, 0.92))
     p.finish()

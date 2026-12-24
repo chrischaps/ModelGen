@@ -2,6 +2,9 @@
 output/
 *.blend1
 
+# People made with tools/creator.py live outside the repo; this catches any saved here by hand
+/characters/
+
 # Other people's work, kept beside the code and never in it: comparison references for the
 # opsroom chair, and the imported character scripts/rig_whisperwing.py works on
 /reference/

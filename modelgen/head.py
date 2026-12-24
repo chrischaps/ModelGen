@@ -63,12 +63,53 @@ def _limb(p, a, b, ra, rb):
 
 
 def _join(a, b, k):
-    h = np.maximum(k - np.abs(a - b), 0.0) / k
-    return np.minimum(a, b) - h * h * k / 4
+    h = k - np.abs(a - b)
+    np.maximum(h, 0.0, out=h)
+    return np.minimum(a, b) - h * h * (0.25 / k)
 
 
 def _carve(a, b, k):
     return -_join(-a, b, k)
+
+
+class _Solids:
+    """The balls and rods one head is blended from. They are the same at every call of its field, so
+    the first writes them down and the rest measure them all at once: points come a few hundred at a
+    time, and numpy then spends longer on being called than on the sums."""
+
+    def __init__(self):
+        self.balls, self.limbs, self.known = [], [], False
+
+    def at(self, p):
+        """``ball`` and ``limb`` for the points ``p``, to be asked in the same order every time."""
+        if self.known:
+            balls, limbs = iter(self._balls(p)), iter(self._limbs(p))
+            return (lambda *_: next(balls)), (lambda *_: next(limbs))
+        self.balls, self.limbs, self.known = [], [], True
+
+        def ball(*solid):
+            self.balls.append(solid)
+            return _ball(p, *solid)
+
+        def limb(*solid):
+            self.limbs.append(solid)
+            return _limb(p, *solid)
+
+        return ball, limb
+
+    def _balls(self, p):
+        centre, radii = (np.array([s[k] for s in self.balls], float)[:, None] for k in (0, 1))
+        q = (p - centre) / radii
+        k = np.sqrt(np.einsum("sni,sni->sn", q, q))
+        q /= radii
+        return k * (k - 1.0) / np.maximum(np.sqrt(np.einsum("sni,sni->sn", q, q)), 1e-9)
+
+    def _limbs(self, p):
+        a, b, ra, rb = (np.array([s[k] for s in self.limbs], float) for k in range(4))
+        ab, d = b - a, p - a[:, None]
+        t = np.clip(np.einsum("sni,si->sn", d, ab) / np.einsum("si,si->s", ab, ab)[:, None], 0.0, 1.0)
+        d -= t[..., None] * ab[:, None]
+        return np.sqrt(np.einsum("sni,sni->sn", d, d)) - (ra[:, None] + (rb - ra)[:, None] * t)
 
 
 # --- The head -----------------------------------------------------------------------------
@@ -123,6 +164,7 @@ class Head:
         self.ear_z = -0.014 + 0.005 * g("ear_height")
         self.ear_size = max(0.6, 1 + 0.21 * g("ear_size"))
         self.neck_r = 0.0470 * (1 + 0.130 * g("neck_width"))
+        self._solids = _Solids()
         self._solve_mesh()
 
     # --- shape ------------------------------------------------------------------------------
@@ -133,75 +175,76 @@ class Head:
         g, L, mz = self.v.__getitem__, self.long, self.mouth_z
         p = np.array(p, float)
         p[:, 0] = np.sqrt(p[:, 0] ** 2 + 1e-8)
+        ball, limb = self._solids.at(p)
         # Skull.
         mid, deep = (0.086 + self.back) / 2, (0.086 - self.back) / 2
-        f = _ball(p, (0, mid, 0.033), (self.wide, deep, self.crown - 0.033))
+        f = ball((0, mid, 0.033), (self.wide, deep, self.crown - 0.033))
         slope = g("forehead_slope")
-        f = _join(f, _ball(p, (0, 0.044 - 0.0045 * slope, 0.050), (0.057 * (1 + 0.08 * g("forehead_width")), 0.0405 - 0.0015 * slope, 0.036)), 0.030)
-        f = _join(f, _ball(p, (0, -0.052, -0.006), (0.056, 0.047 + 0.005 * g("nape"), 0.046)), 0.030)
+        f = _join(f, ball((0, 0.044 - 0.0045 * slope, 0.050), (0.057 * (1 + 0.08 * g("forehead_width")), 0.0405 - 0.0015 * slope, 0.036)), 0.030)
+        f = _join(f, ball((0, -0.052, -0.006), (0.056, 0.047 + 0.005 * g("nape"), 0.046)), 0.030)
         # The face under it, down to a jaw.
-        f = _join(f, _ball(p, (0, 0.020, -0.46 * L), (0.77 * self.wide, 0.058, 0.60 * L)), 0.026)
+        f = _join(f, ball((0, 0.020, -0.46 * L), (0.77 * self.wide, 0.058, 0.60 * L)), 0.026)
         edge = g("jaw_edge")
-        jaw = _limb(p, self.corner, (0.0150 * max(0.3, 1 + 0.40 * g("chin_width")), self.chin_y - 0.021, -L + 0.0125), 0.0125, 0.0112)
-        jaw = _join(jaw, _limb(p, self.corner, (0.77 * self.wide, -0.004, -0.022), 0.0125, 0.0120), 0.012)
+        jaw = limb(self.corner, (0.0150 * max(0.3, 1 + 0.40 * g("chin_width")), self.chin_y - 0.021, -L + 0.0125), 0.0125, 0.0112)
+        jaw = _join(jaw, limb(self.corner, (0.77 * self.wide, -0.004, -0.022), 0.0125, 0.0120), 0.012)
         f = _join(f, jaw, 0.026 - 0.006 * edge)
-        f = _join(f, _ball(p, (0, 0.028, -L + 0.036), (0.86 * self.corner[0], 0.050, 0.031)), 0.018)
+        f = _join(f, ball((0, 0.028, -L + 0.036), (0.86 * self.corner[0], 0.050, 0.031)), 0.018)
         # Cheekbone, cheek.
         bone = (0.0435 * (1 + 0.085 * g("cheekbone_width")) + 0.0018 * g("cheekbone_out"), 0.0430 + 0.0032 * g("cheekbone_out"),
                 -0.0210 + 0.0045 * g("cheekbone_height") - 0.4 * (self.ball - 0.015))
-        f = _join(f, _ball(p, bone, (0.0175, 0.0190, 0.0115)), 0.018)
+        f = _join(f, ball(bone, (0.0175, 0.0190, 0.0115)), 0.018)
         arch = (0.905 * self.wide * (1 + 0.060 * g("cheekbone_width")) - 0.0085, 0.006, bone[2] + 0.007)
-        f = _join(f, _limb(p, (bone[0] + 0.0060, bone[1] - 0.004, bone[2] + 0.001), arch, 0.0088 + 0.0008 * g("cheekbone_out"), 0.0080), 0.016)
+        f = _join(f, limb((bone[0] + 0.0060, bone[1] - 0.004, bone[2] + 0.001), arch, 0.0088 + 0.0008 * g("cheekbone_out"), 0.0080), 0.016)
         full = g("cheek_full")
-        f = _join(f, _ball(p, (0.0285 + 0.0055 * full, 0.0455 + 0.0010 * full, 0.52 * self.nose_z + 0.48 * mz - 0.001 - 0.002 * full), np.full(3, 0.0215 * (1 + 0.16 * full))), 0.026)
+        f = _join(f, ball((0.0285 + 0.0055 * full, 0.0455 + 0.0010 * full, 0.52 * self.nose_z + 0.48 * mz - 0.001 - 0.002 * full), np.full(3, 0.0215 * (1 + 0.16 * full))), 0.026)
         if full < 0:
-            f = _carve(f, _ball(p, (0.0660, 0.0560, mz + 0.006), (0.0190, 0.0230, 0.0220)) + 0.0035 * (2 + full), 0.020)
-        f = _carve(f, _ball(p, (self.wide + 0.0205 + 0.0022 * g("forehead_width"), 0.046, 0.022), (0.0230, 0.030, 0.030)), 0.016)      # temples
+            f = _carve(f, ball((0.0660, 0.0560, mz + 0.006), (0.0190, 0.0230, 0.0220)) + 0.0035 * (2 + full), 0.020)
+        f = _carve(f, ball((self.wide + 0.0205 + 0.0022 * g("forehead_width"), 0.046, 0.022), (0.0230, 0.030, 0.030)), 0.016)      # temples
         # Mouth: a barrel of teeth behind the lips; chin; the fold between.
-        f = _join(f, _ball(p, (0, self.lip_y - 0.0265, mz + 0.0025), (0.0300 * (1 + 0.07 * g("mouth_width")), 0.0280, 0.0235)), 0.016)
+        f = _join(f, ball((0, self.lip_y - 0.0265, mz + 0.0025), (0.0300 * (1 + 0.07 * g("mouth_width")), 0.0280, 0.0235)), 0.016)
         chin = (0, self.chin_y - 0.0135, -L + 0.0138 + 0.0010 * g("chin_height"))
-        f = _join(f, _ball(p, chin, (0.0170 * max(0.4, 1 + 0.30 * g("chin_width")), 0.0135, 0.0136 + 0.0014 * g("chin_height"))), 0.014)
-        f = _carve(f, _ball(p, (0, max(self.lip_y, self.chin_y) + 0.0045, self.crease_z), (0.0190, 0.0085, 0.0050)), 0.009)
+        f = _join(f, ball(chin, (0.0170 * max(0.4, 1 + 0.30 * g("chin_width")), 0.0135, 0.0136 + 0.0014 * g("chin_height"))), 0.014)
+        f = _carve(f, ball((0, max(self.lip_y, self.chin_y) + 0.0045, self.crease_z), (0.0190, 0.0085, 0.0050)), 0.009)
         if g("chin_cleft") > 0:
-            f = _carve(f, _limb(p, (0, self.chin_y + 0.0030, -L + 0.018), (0, self.chin_y + 0.0020, -L + 0.006), 0.0032, 0.0032) + 0.003 * (1 - g("chin_cleft")), 0.004)
+            f = _carve(f, limb((0, self.chin_y + 0.0030, -L + 0.018), (0, self.chin_y + 0.0020, -L + 0.006), 0.0032, 0.0032) + 0.003 * (1 - g("chin_cleft")), 0.004)
         if g("jowls") > 0:
-            f = _join(f, _ball(p, (0.0360, 0.0410, -L + 0.0150 - 0.0030 * g("jowls")), np.full(3, 0.0112 + 0.0045 * g("jowls"))), 0.014)
+            f = _join(f, ball((0.0360, 0.0410, -L + 0.0150 - 0.0030 * g("jowls")), np.full(3, 0.0112 + 0.0045 * g("jowls"))), 0.014)
         # Neck.
         r = self.neck_r
-        f = _join(f, _limb(p, (0, -0.0160, -0.045), (0, -0.0110, -L - 0.100), r, 1.03 * r), 0.018)
+        f = _join(f, limb((0, -0.0160, -0.045), (0, -0.0110, -L - 0.100), r, 1.03 * r), 0.018)
         if g("double_chin") > 0:
-            f = _join(f, _ball(p, (0, 0.030, -L + 0.004 - 0.0070 * g("double_chin")), (0.038, 0.036, 0.013 + 0.004 * g("double_chin"))), 0.018)
+            f = _join(f, ball((0, 0.030, -L + 0.004 - 0.0070 * g("double_chin")), (0.038, 0.036, 0.013 + 0.004 * g("double_chin"))), 0.018)
         if g("neck_apple") > 0:
-            f = _join(f, _ball(p, (0, r - 0.0165, -L - 0.022), np.array([0.008, 0.007, 0.010]) * (0.8 + 0.2 * g("neck_apple"))), 0.010)
+            f = _join(f, ball((0, r - 0.0165, -L - 0.022), np.array([0.008, 0.007, 0.010]) * (0.8 + 0.2 * g("neck_apple"))), 0.010)
         # Brow, then the sockets under it.
         ridge = max(0.0030, 0.0062 + 0.0021 * g("brow_ridge"))
         z = self.brow_z - 0.0012
-        f = _join(f, _limb(p, (0.0090, 0.0805 + 0.0022 * g("brow_ridge"), z), (self.eye[0] + 0.0130, 0.0635 + 0.0018 * g("brow_ridge"), z - 0.001), ridge, 0.9 * ridge), 0.014)
+        f = _join(f, limb((0.0090, 0.0805 + 0.0022 * g("brow_ridge"), z), (self.eye[0] + 0.0130, 0.0635 + 0.0018 * g("brow_ridge"), z - 0.001), ridge, 0.9 * ridge), 0.014)
         hollow = 1 + 0.10 * g("eye_depth")
-        f = _carve(f, _ball(p, (self.eye[0], 0.0860, -0.001), (1.22 * self.ball + 0.002, 0.0150 * hollow, 0.95 * self.ball + 0.0005)), 0.012)
-        f = _join(f, _ball(p, self.eye, np.full(3, 1.13 * self.ball)), 0.0060)
+        f = _carve(f, ball((self.eye[0], 0.0860, -0.001), (1.22 * self.ball + 0.002, 0.0150 * hollow, 0.95 * self.ball + 0.0005)), 0.012)
+        f = _join(f, ball(self.eye, np.full(3, 1.13 * self.ball)), 0.0060)
         if g("eye_bags") > 0:
-            f = _join(f, _ball(p, (self.eye[0], 0.0640, -self.open_low - 0.0085), (0.0135, 0.0085 + 0.0010 * g("eye_bags"), 0.0045 + 0.0011 * g("eye_bags"))), 0.005)
+            f = _join(f, ball((self.eye[0], 0.0640, -self.open_low - 0.0085), (0.0135, 0.0085 + 0.0010 * g("eye_bags"), 0.0045 + 0.0011 * g("eye_bags"))), 0.005)
         full = g("cheek_full")
         if full < 0:                                                                   # gaunt: a hollow under the cheekbone
             d = p - (0.0500, 0.0, 0.42 * self.nose_z + 0.58 * mz)
             f = f - 0.0029 * full * np.exp(-((d[:, 0] / 0.0135) ** 2) - (d[:, 2] / 0.0165) ** 2) * _soft(p[:, 1], 0.015, 0.045)
         # Nose: it stands on the upper jaw as a pyramid; then a bridge in two lengths, a tip, two wings.
-        f = _join(f, _ball(p, (0, self.lip_y - 0.0330, self.nose_z + 0.0030), (0.0330, 0.0280, 0.0190)), 0.014)
+        f = _join(f, ball((0, self.lip_y - 0.0330, self.nose_z + 0.0030), (0.0330, 0.0280, 0.0190)), 0.014)
         flank = 1 + 0.14 * g("nose_width") + 0.08 * g("bridge_width")
-        f = _join(f, _limb(p, (0, self.nasion[1] - 0.0115, 0.0), (0, self.lip_y - 0.0135, self.nose_z + 0.0115), 0.0092 * flank, 0.0158 * flank), 0.010)
+        f = _join(f, limb((0, self.nasion[1] - 0.0115, 0.0), (0, self.lip_y - 0.0135, self.nose_z + 0.0115), 0.0092 * flank, 0.0158 * flank), 0.010)
         rb = 0.0076 * (1 + 0.20 * g("bridge_width"))
         a, b = self.nasion - (0, rb, 0), self.tip - (0, self.tip_r, 0)
         hump = (a + b) / 2 + (0, 0.0015 + 0.0034 * g("nose_hump"), 0.003)
-        nose = _join(_limb(p, a, hump, rb, 1.02 * rb), _limb(p, hump, b, 1.02 * rb, 0.80 * self.tip_r), 0.006)
-        nose = _join(nose, _ball(p, b, (1.05 * self.tip_r, self.tip_r, 0.95 * self.tip_r)), 0.004)
-        nose = _join(nose, _limb(p, b, (0, self.lip_y - 0.004, self.nose_z + 0.004), 0.62 * self.tip_r, 0.0045), 0.004)
+        nose = _join(limb(a, hump, rb, 1.02 * rb), limb(hump, b, 1.02 * rb, 0.80 * self.tip_r), 0.006)
+        nose = _join(nose, ball(b, (1.05 * self.tip_r, self.tip_r, 0.95 * self.tip_r)), 0.004)
+        nose = _join(nose, limb(b, (0, self.lip_y - 0.004, self.nose_z + 0.004), 0.62 * self.tip_r, 0.0045), 0.004)
         f = _join(f, nose, 0.0085)
-        f = _join(f, _ball(p, self.wing, (self.wing_r, 1.45 * self.wing_r, 1.05 * self.wing_r)), 0.0028)
+        f = _join(f, ball(self.wing, (self.wing_r, 1.45 * self.wing_r, 1.05 * self.wing_r)), 0.0028)
         # The groove over the lip, and the fold from wing to mouth corner.
         deep = 0.0010 + 0.0008 * g("philtrum")
         if deep > 0:
-            f = _carve(f, _limb(p, (0, self.lip_y + 0.0040 - deep, self.nose_z - 0.003), (0, self.lip_y + 0.0052 - deep, mz + self.lip_up), 0.0030, 0.0030), 0.004)
+            f = _carve(f, limb((0, self.lip_y + 0.0040 - deep, self.nose_z - 0.003), (0, self.lip_y + 0.0052 - deep, mz + self.lip_up), 0.0030, 0.0030), 0.004)
         fold = g("cheek_fold")
         if fold > 0:
             f = self._fold(p, f, fold)
