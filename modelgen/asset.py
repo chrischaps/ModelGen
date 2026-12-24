@@ -52,7 +52,8 @@ class Budget:
 
 BUDGETS: dict[str, Budget] = {
     "hero": Budget(15000, 2, 33.0, bones=110, texels_per_metre=(256, 4096)),
-    "character": Budget(8000, 2, 17.0, bones=80, texels_per_metre=(192, 2048)),
+    "character": Budget(9000, 2, 17.0,          # 8000 until they could roll their sleeves up: an arm costs more than a sleeve
+                         bones=80, texels_per_metre=(192, 2048)),
     "prop": Budget(3000, 2, 6.0, texels_per_metre=(256, 4096), levels=2),
     "kit": Budget(1500, 2, 24.0, texels_per_metre=(200, 700)),   # textures are the whole kit's, shared
 }

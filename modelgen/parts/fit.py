@@ -19,13 +19,17 @@ from modelgen.skin import hold
 
 @dataclass(frozen=True)
 class Wears:
-    """What somebody has on their head and face: one name from each shelf of :data:`modelgen.parts.SHELF`."""
+    """What somebody has on: one name from each shelf of :data:`modelgen.parts.SHELF`, the head first."""
 
     hat: str = "watch"
     haircut: str = "short"
     beard: str = "full"
     brows: str = "plain"
     glasses: str = "none"
+    top: str = "gansey"
+    over: str = "none"
+    bottom: str = "trousers"
+    shoes: str = "seaboots"
 
 
 @dataclass(frozen=True)

@@ -218,7 +218,7 @@ class Form:
     # --- surfaces --------------------------------------------------------------
 
     def grid(self, part: str, rows, *, region, wrap: bool = False, chart: str | None = None, density: float = 1.0,
-             flip: bool = False, first=None, last=None, hard_rows=(), stations=None) -> Grid:
+             flip: bool = False, first=None, last=None, hard_rows=(), stations=None, evenly: bool = False, fold: int | None = None) -> Grid:
         """Lay a surface over ``rows`` (stations x around x 3). ``wrap`` closes it
         around. ``first`` / ``last`` reuse an existing ring's vertices, which is how
         two parts become one skin. ``region`` is a name or ``f(i, j) -> name``.
@@ -226,9 +226,16 @@ class Form:
         another part can then grow from.
         ``stations`` gives each row's place along the part (0..1) when the rows
         are a thinned copy of a finer part whose texture they must keep.
+        Its width in the texture is shared out as its widest row is; ``evenly`` gives each
+        column what it needs at its widest, for columns that are drawn together in places.
+        ``fold`` is the row at which the surface turns back to line itself. A bent face and the one
+        behind it are then cut along the same diagonal, the one that stands out: cut along
+        different ones, a thin lining comes through.
 
         Seen from outside, places around run anticlockwise about the direction
         the stations travel; ``flip`` turns the surface inside out."""
+        if part in self.grids:
+            raise FormError(f"{part}: there is one already")
         rows = np.asarray(rows, float)
         m, n = rows.shape[:2]
         given = {0: first, m - 1: last}
@@ -236,7 +243,7 @@ class Form:
         ring = np.concatenate([rows, rows[:, :1]], axis=1) if wrap else rows
         steps = np.linalg.norm(np.diff(ring, axis=1), axis=2)
         widest = int(np.argmax(steps.sum(axis=1)))
-        across = np.concatenate([[0.0], np.cumsum(steps[widest])])
+        across = np.concatenate([[0.0], np.cumsum(steps.max(axis=0) if evenly else steps[widest])])
         width, height = float(across[-1]), float(along[-1])
         us, vs = across / max(width, 1e-12), along / max(height, 1e-12)
         if stations is not None:
@@ -254,6 +261,18 @@ class Form:
             for j in range(n):
                 ids[i, j] = ids[i, 0] if pole and j else self.point(rows[i, j], part, vs[i], us[j])
         name = self.chart(chart or part, width, height, density)
+
+        def cut(i: int, j: int, k: int) -> int | None:
+            """Which corner of the face the cut starts from, 0 or 1, if it has a face behind it."""
+            back = None if fold is None else 2 * fold - 1 - i
+            if back is None or not 0 <= back < m - 1:
+                return None
+            a, b = min(i, back), max(i, back)
+            outer, behind = rows[[a, a, a + 1, a + 1], [j, k, k, j]], rows[[b, b, b + 1, b + 1], [j, k, k, j]]
+            out = outer.mean(axis=0) - behind.mean(axis=0)
+            first = int((outer[1] + outer[3] - outer[0] - outer[2]) @ out > 0)
+            return first if i == a else 1 - first
+
         for i in range(m - 1):
             for j in range(n if wrap else n - 1):
                 k = (j + 1) % n
@@ -268,8 +287,15 @@ class Form:
                     corners.reverse()
                     uv.reverse()
                 wears = region(i, j) if callable(region) else region
-                if wears is not None:
-                    self.face([int(c) for c in corners], part, wears, name, uv)
+                if wears is None:
+                    continue
+                corners, first = [int(c) for c in corners], cut(i, j, k)
+                if first is None:
+                    self.face(corners, part, wears, name, uv)
+                    continue
+                a = 1 - first if flip else first                                # turned over, corner 0 is corner 3 and corner 1 is corner 2
+                for three in ((a, a + 1, (a + 2) % 4), (a, (a + 2) % 4, (a + 3) % 4)):
+                    self.face([corners[c] for c in three], part, wears, name, [uv[c] for c in three])
         out = self.grids[part] = Grid(part, ids, wrap)
         for i in hard_rows:
             self.harden(out.ring(i), closed=wrap)

@@ -53,14 +53,24 @@ CAST: dict[str, Face] = {
 }
 
 
-# What each of them has on, where it says something about them: hat, haircut, beard, brows, glasses.
-LOOKS: dict[str, tuple[str, str, str, str, str]] = {
-    "nan": ("none", "bun", "none", "fine", "half"), "pip": ("bobble", "mop", "none", "plain", "none"), "boxer": ("flat", "cropped", "stubble", "plain", "none"),
-    "clerk": ("none", "horseshoe", "none", "fine", "round"), "pilot": ("none", "tail", "none", "plain", "none"), "baker": ("none", "curls", "moustache", "plain", "none"),
-    "deckhand": ("watch", "mop", "none", "plain", "none"), "singer": ("none", "curls", "none", "fine", "none"), "admiral": ("peaked", "short", "chops", "awnings", "none"),
-    "fence": ("straw", "bob", "none", "fine", "none"), "warden": ("souwester", "short", "short", "plain", "none"), "sister": ("none", "plaits", "none", "fine", "square"),
+# What each of them has on, where it says something about them, head first: hat, haircut, beard, brows, glasses; top, what is over it, legs, feet.
+LOOKS: dict[str, tuple[str, ...]] = {
+    "nan": ("none", "bun", "none", "fine", "half", "shirt", "apron", "skirt", "shoes"), "pip": ("bobble", "mop", "none", "plain", "none", "breton", "none", "shorts", "boots"),
+    "boxer": ("flat", "cropped", "stubble", "plain", "none", "tee", "none", "trousers", "boots"), "clerk": ("none", "horseshoe", "none", "fine", "round", "shirt", "waistcoat", "trousers", "shoes"),
+    "pilot": ("none", "tail", "none", "plain", "none", "gansey", "jacket", "trousers", "seaboots"), "baker": ("none", "curls", "moustache", "plain", "none", "rolled", "apron", "trousers", "shoes"),
+    "deckhand": ("watch", "mop", "none", "plain", "none", "breton", "none", "dungarees", "seaboots"), "singer": ("none", "curls", "none", "fine", "none", "shirt", "none", "skirt", "boots"),
+    "admiral": ("peaked", "short", "chops", "awnings", "none", "shirt", "jacket", "trousers", "shoes"), "fence": ("straw", "bob", "none", "fine", "none", "rolled", "waistcoat", "trousers", "boots"),
+    "warden": ("souwester", "short", "short", "plain", "none", "gansey", "oilskin", "trousers", "seaboots"), "sister": ("none", "plaits", "none", "fine", "square", "rolled", "pinafore", "skirt", "boots"),
 }
-HATTED = {"warden": "#c69a3f", "admiral": "#26344a", "fence": "#e0d6c2"}        # hats that come in one colour
+# Things that come in one colour, and those that would be missed if they were another.
+OWN: dict[str, dict[str, str]] = {
+    "warden": {"cap": "#c69a3f", "coat": "#c69a3f"}, "admiral": {"cap": "#26344a", "coat": "#26344a", "sweater": "#d9d3c4", "boots": "#2a2522"}, "fence": {"cap": "#e0d6c2", "coat": "#6b3a34", "sweater": "#d9d3c4"},
+    "nan": {"coat": "#d9d3c4", "sweater": "#7a4a5e", "trousers": "#3a4450", "boots": "#5a3a26"}, "baker": {"coat": "#d9d3c4", "sweater": "#8fa3a8"}, "clerk": {"coat": "#4a4438", "sweater": "#d9d3c4", "boots": "#2a2522"},
+    "pip": {"sweater": "#9c3b2b", "trousers": "#4d5a66", "boots": "#6b452b"}, "deckhand": {"sweater": "#2b3a55", "trousers": "#3b4f6b"}, "sister": {"coat": "#46604f", "sweater": "#e0d6c2"},
+    "singer": {"sweater": "#c69a3f", "trousers": "#5e2f3a"}, "pilot": {"coat": "#2b3648"}, "boxer": {"sweater": "#a9a294"},
+}
+# And where the dice would get their figures wrong.
+FIGURES: dict[str, dict[str, float]] = {"baker": {"belly": 0.9, "bust": 0.0, "hips": 0.0}, "clerk": {"bust": 0.0, "hips": -0.2}, "nan": {"belly": 0.45, "bust": 0.6, "hips": 0.5}, "singer": {"hips": 0.6}}
 
 
 def anybody(seed: int, *, wild: float = 1.0) -> Face:
@@ -90,7 +100,11 @@ HAIRS = ("#17120f", "#2b1c14", "#4a2e1c", "#6e4526", "#8c3f1c", "#a9743b", "#cfa
 GREYS = ("#8d8780", "#b9b3aa", "#dcd8cf")
 IRISES = ("#3b2415", "#5b3a1c", "#6d6b34", "#4d7a72", "#3f6f94", "#7f8f99")
 KNITS = ("#3b4c61", "#6e6a5b", "#9c3b2b", "#c69a3f", "#e0d6c2", "#46604f", "#7a4a5e", "#2f3338", "#8fa3a8")
-CLOTHS = ("#453f39", "#2f3a4c", "#5f5a4e", "#6a4a34", "#37423a")
+CLOTHS = ("#453f39", "#2f3a4c", "#5f5a4e", "#6a4a34", "#37423a", "#3b4f6b", "#5e2f3a")
+COATS = ("#26344a", "#3e444a", "#6b3a34", "#46604f", "#c69a3f", "#d9d3c4", "#4a4438")
+TOPS = ("gansey", "gansey", "breton", "shirt", "shirt", "rolled", "tee")
+OVERS = ("none", "none", "none", "waistcoat", "jacket", "jacket", "oilskin", "apron")
+FEET = ("seaboots", "seaboots", "boots", "boots", "shoes")
 FRAMES = ("#1d1a18", "#5a3a22", "#b08a3e", "#8d9296", "#6b2a24")
 HATS = ("none", "none", "none", "none", "watch", "watch", "bobble", "flat", "peaked", "souwester", "straw")
 CUTS = (("mop", "mop", "bob", "plaits", "curls", "short", "tail"), ("short", "short", "cropped", "curls", "bob", "bun", "tail", "mop"))       # the young, and the rest
@@ -120,6 +134,18 @@ def dressed(face: Face, seed: int):
     on = Wears(hat=dice.choice(HATS), haircut=dice.choice(cuts), beard=dice.choice(BEARDS) if bearded else "none",
                brows="awnings" if old > 0.6 and dice.random() < 0.5 else "fine" if rugged < -0.4 else "plain",
                glasses=dice.choice(("round", "square", "half") if old > 0.3 else ("round", "square")) if dice.random() < 0.15 + 0.3 * old else "none")
+
+    # Clothes and what is under them have dice of their own, so that a face keeps the hat it had before there was a choice of coats.
+    dice = random.Random(f"outfit {seed}")
+    grown = face["age"] > 18
+    soft = rugged < 0.1 and not bearded and dice.random() < 0.75
+    skirted = soft and dice.random() < 0.55
+    over = dice.choice((*OVERS, "pinafore", "pinafore") if skirted else OVERS)
+    on = replace(on, top=dice.choice(TOPS), over=over, bottom="skirt" if skirted else dice.choice(("trousers", "trousers", "dungarees", *(("shorts",) * (3 if young > 0.4 else 0)))), shoes=dice.choice(FEET))
+    body |= {"belly": max(0.0, 0.55 * heavy + 0.20 * old + dice.gauss(-0.05, 0.12)), "limbs": 1 + 0.07 * heavy + 0.04 * rugged + dice.gauss(0, 0.02),
+             "bust": dice.uniform(0.25, 0.8) + 0.2 * heavy if soft and grown else 0.0,
+             "hips": 0.0 if not grown else dice.uniform(0.0, 0.6) if soft else dice.uniform(-0.3, 0.1)}
+    wears["coat"] = dice.choice(COATS)
     return replace(KeeperSpec(), face=face, wears=on, **{k: BODY[k].hold(v) for k, v in body.items()}, **{k: light_of(v) for k, v in wears.items()})
 
 
@@ -129,4 +155,4 @@ def member(name: str):
     from modelgen.recipe import light_of
 
     spec = dressed(CAST[name], list(CAST).index(name))
-    return replace(spec, wears=Wears(*LOOKS[name]), **({"cap": light_of(HATTED[name])} if name in HATTED else {}))
+    return replace(spec, wears=Wears(*LOOKS[name]), **FIGURES.get(name, {}), **{k: light_of(v) for k, v in OWN.get(name, {}).items()})

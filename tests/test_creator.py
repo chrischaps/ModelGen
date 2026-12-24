@@ -106,8 +106,8 @@ class CreatorTests(unittest.TestCase):
         self.assertGreater(len(seen), 2)
 
     def test_an_outfit_nobody_sells_is_refused(self):
-        for dress in ("none-short-full-plain-none", "crown-short-full-plain-none", "../x", None, 4):
-            self.assertEqual(self.ask("plan", {"dress": dress})[0], 200 if dress == "none-short-full-plain-none" else 400, dress)
+        for dress in ("none-short-full-plain-none-gansey-none-trousers-seaboots", "crown-short-full-plain-none", "../x", None, 4):
+            self.assertEqual(self.ask("plan", {"dress": dress})[0], 200 if dress == "none-short-full-plain-none-gansey-none-trousers-seaboots" else 400, dress)
 
     def test_an_unfinished_draft_is_made_whole(self):
         status, said = self.ask("check", {"recipe": {"face": {"age": 70}}})

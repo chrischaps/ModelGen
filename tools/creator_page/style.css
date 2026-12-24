@@ -89,6 +89,7 @@ header { position: absolute; top: 20px; left: 26px; right: 26px; pointer-events:
 .shelf { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin-top: 4px; }
 .shelf button { display: grid; justify-items: center; align-content: start; padding: 0 0 4px; border-radius: 4px; background: var(--field); overflow: hidden; }
 .shelf canvas { width: 100%; height: auto; } .shelf span { font-size: 12px; line-height: 1.15; text-align: center; padding: 1px 2px 0; color: var(--quiet); }
+.shelf.six { grid-template-columns: repeat(6, 1fr); gap: 3px; } .shelf.six span { font-size: 11px; padding: 1px 0 0; }
 .shelf button:hover { background: var(--line); } .shelf [aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--lamp); } .shelf [aria-pressed="true"] span { color: var(--ink); }
 .all { margin-top: 6px; padding: 4px 0; color: var(--quiet); text-decoration: underline var(--line); text-underline-offset: 3px; } .all:hover { color: var(--ink); }
 footer { display: grid; grid-template-columns: auto auto 1fr 1.3fr; gap: 6px; padding: 12px 18px; border-top: 1px solid var(--line); }

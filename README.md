@@ -15,8 +15,9 @@ engines (e.g. Flint).
 python tools\creator.py
 ```
 opens a page on this computer: somebody on a turntable, with sliders beside them. Pull on the face to
-shape it, drag beside it to turn it. *Wears* has hats, hair, beards, eyebrows and glasses, each shown on
-them, and any of them goes with any other. Lock what you like, then ask for *Someone else* or *Nine more like
+shape it, drag beside it to turn it. *Wears* has hats, hair, beards, eyebrows and glasses, *Clothes* has tops,
+what goes over them, legs and feet; each is shown on them, and any goes with any other. *Body* has height,
+girth, shoulders, belly, bust, hips and limbs. Lock what you like, then ask for *Someone else* or *Nine more like
 this*. Save writes one small recipe to `~/ModelGen/characters`,
 outside this repo (set `MODELGEN_CHARACTERS` or pass `--characters` to keep them elsewhere, in a game's repo say); Build has Blender paint them, checks the file and
 photographs it in Flint, in about a minute. It needs Python 3.11+ with numpy.
@@ -26,13 +27,19 @@ name = "Old Nan"          # oldnan.toml: edit it by hand, or open it on the page
 [face]
 age = 84
 mouth_corners = 1
-[wears]                   # what isn't said is a watch cap, a side parting, a full beard, plain brows, no glasses
+[body]
+hips = 0.5
+[wears]                   # what isn't said is what the keeper wears: a watch cap, a full beard, a gansey, trousers, sea boots
 hat = "none"
 haircut = "bun"
 beard = "none"
 glasses = "half"
+top = "shirt"
+over = "apron"
+bottom = "skirt"
+shoes = "shoes"
 [colours]
-cap = "#a5421f"
+coat = "#d9d2c0"         # whatever goes over the top
 ```
 ```powershell
 .\tools\run_blender.ps1 scripts\generate_keeper.py -- --recipe $HOME\ModelGen\characters\oldnan.toml     # the same build, without the page
@@ -108,6 +115,10 @@ modelgen/            package (importable from inside Blender)
                      mesh plan cast onto it: skin, lids, lips, ears, eyes. Weights are measured
                      once and serve everybody; faults() finds folds and eyes through lids
   cast.py            twelve people as recipes; anybody(seed) makes a stranger, dressed() clothes them
+  plan.py            the figure's joints and measurements, and the few curves everything is cut with
+  parts/             what somebody can have on, a name on a SHELF each. For the head: hats, hair, beards, brows,
+                     glasses, laid on a Fit. Below it: clothes.py and shoes.py are descriptions, and
+                     tailor.py cuts them from one pattern block so that they meet; stuff.py paints them all
   recipe.py          Recipe: somebody as one small TOML file, which the page, scripts and hands all edit
   sculpt.py          shaping by hand: Grips (how far each control moves each point), pull() a point
                      somewhere and find the controls that take it there, eased(), like()
@@ -183,6 +194,19 @@ one. `KeeperSpec(face=...)` puts it on a body with the same rig, UVs and clips a
 `tests/test_head.py` builds 300 strangers and every control at both ends, and breaks a head four
 ways to see the check object. The limit: with *every* control at an extreme at once, about three
 heads in ten still fold somewhere, so whatever makes faces should ask `faults()` before keeping one.
+
+## Clothes
+A garment is a few numbers, cut from the same block as every other, so it brings its weights and its place in
+the texture with it:
+```python
+WAISTCOAT = Over("waistcoat", swell=0.007, opening=(0.007, 0.030, 0.046, 0.054, 0.056))
+SKIRT = Bottom("skirt", pleats=0.045, skirt=((0.460, 0.232, 0.174, -0.178), ...))        # (height, half width, front, back) up from the hem
+```
+They meet at four places only: the neck, the armhole, the waist and the top of the boot. Nothing hidden is
+built: the outermost layer is the body. A bib, braces, lapels or an apron are sewn on, by row and column of the
+cloth beneath. To add one, describe it, give it a name in `SHELF` and its cloth an entry in `STUFF`;
+`tests/test_clothes.py` then wears it with everything else, on three figures, at both levels, through the range
+of motion. The limit: nothing here is simulated, so legs show through a long skirt in a deep squat or a chair.
 
 ## Adding an animation clip
 Clips live in `modelgen/animations/<clip>.py` as `build_<clip>(armature, bones=...)`

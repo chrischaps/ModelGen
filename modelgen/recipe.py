@@ -15,9 +15,12 @@
     haircut = "bun"
     beard = "none"
     glasses = "half"
+    over = "apron"
+    bottom = "skirt"
+    shoes = "shoes"
 
     [colours]
-    cap = "#a5421f"
+    coat = "#a5421f"
 
 The creator page, a script and a text editor all write the same file, and
 ``scripts/generate_keeper.py -- --recipe`` builds from it. Only what was changed is written, so
@@ -40,7 +43,7 @@ from modelgen.face import CONTROLS, Face
 from modelgen.generators.keeper import BODY, KeeperSpec
 from modelgen.parts import SHELF, wears_of
 
-COLOURS = ("skin", "hair", "iris", "cap", "sweater", "trousers", "boots", "frames")
+COLOURS = ("skin", "hair", "iris", "cap", "sweater", "coat", "trousers", "boots", "frames")
 PLAIN = KeeperSpec(face=Face())
 # Names Windows will not give a file, whatever comes after the dot.
 TAKEN = {"con", "prn", "aux", "nul", *(f"{d}{n}" for d in ("com", "lpt") for n in range(10))}
