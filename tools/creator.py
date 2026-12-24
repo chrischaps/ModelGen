@@ -38,15 +38,16 @@ import numpy as np  # noqa: E402
 from modelgen import cast  # noqa: E402
 from modelgen.face import BROAD, CONTROLS, GROUPS  # noqa: E402
 from modelgen.generators.keeper import BODY, KeeperSpec  # noqa: E402
+from modelgen.parts import SHELF, Wears, dressed_as, key_of, wears_of  # noqa: E402
 from modelgen.recipe import COLOURS, PLAIN, Recipe, RecipeError, hexed  # noqa: E402
 from modelgen.sculpt import Grips, eased, faults, like, pull  # noqa: E402
-from modelgen.sitting import DRESSES, Sitter, dress_of, plan, sit, where  # noqa: E402
+from modelgen.sitting import MADE, Sitter, dress_of, plan, sit, where  # noqa: E402
 
 PAGE = Path(__file__).resolve().parent / "creator_page"
 FILES = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/stage.js": ("stage.js", "text/javascript"),
          "/style.css": ("style.css", "text/css")}
 SWATCHES = {"skin": cast.SKINS, "hair": cast.HAIRS + cast.GREYS, "iris": cast.IRISES, "cap": cast.KNITS, "sweater": cast.KNITS,
-            "trousers": cast.CLOTHS, "boots": cast.RUBBERS}
+            "trousers": cast.CLOTHS, "boots": cast.RUBBERS, "frames": cast.FRAMES}
 BIGGEST = 1 << 20          # bytes a page may send: a recipe is under two thousand
 
 
@@ -218,25 +219,19 @@ class Studio:
     def start(self, _=None) -> dict:
         control = lambda c: {"name": c.name, "group": c.group, "less": c.less, "more": c.more, "low": c.low, "high": c.high, "rest": round(c.rest, 4)}      # noqa: E731
         return {"controls": [control(c) for c in CONTROLS.values()], "body": [control(c) for c in BODY.values()], "broad": BROAD, "groups": [g for g in GROUPS if g != "person"],
-                "beard": PLAIN.beard, "colours": {c: hexed(getattr(PLAIN, c)) for c in COLOURS}, "swatches": SWATCHES, "first": Recipe("", KeeperSpec()).plain(),
+                "shelf": {kind: {name: style.say for name, style in shelf.items()} for kind, shelf in SHELF.items()}, "wears": {k: getattr(PLAIN.wears, k) for k in SHELF}, "colours": {c: hexed(getattr(PLAIN, c)) for c in COLOURS}, "swatches": SWATCHES, "first": Recipe("", KeeperSpec()).plain(),
                 "can_build": bool(blender())}
 
     def plan(self, asked: dict) -> bytes:
-        dress = asked.get("dress")
-        if dress not in DRESSES:
-            raise Refused(400, f"there is no dress {dress!r}")
-        p = plan(dress)
-        return packed({"regions": p.regions, "points": p.points, "groups": int(p.smooth.max()) + 1},
+        p = plan(self._dress(asked))
+        return packed({"regions": p.regions, "made": [MADE.get(r, "cloth") for r in p.regions], "points": p.points, "groups": int(p.smooth.max()) + 1},
                       {"triangles": p.triangles.ravel(), "vertex": p.vertex, "smooth": p.smooth, "region": p.region.astype(np.uint8), "lids": p.lids,
                        "held": np.array([h is not None for h in p.handles], np.uint8)})
 
     def reach(self, asked: dict) -> bytes:
         """How strongly each control is felt at each point, for the page to light up."""
-        dress = asked.get("dress")
-        if dress not in DRESSES:
-            raise Refused(400, f"there is no dress {dress!r}")
         g = self.grips
-        at = np.array([-1 if h is None else g.handles[h] for h in plan(dress).handles])
+        at = np.array([-1 if h is None else g.handles[h] for h in plan(self._dress(asked)).handles])
         felt = np.where(at >= 0, g.share[:, np.maximum(at, 0)], 0)
         return packed({"names": g.names}, {"felt": np.round(255 * np.clip(felt, 0, 1)).astype(np.uint8)})
 
@@ -244,8 +239,9 @@ class Studio:
 
     def shape(self, asked: dict) -> bytes:
         recipe, bare = self._recipe(asked), bool(asked.get("bare"))
-        sitter = sit(recipe.spec, dress_of(recipe.spec, bare))
-        return packed({"spots": sitter.spots}, drawn(sitter))
+        dress = dress_of(recipe.spec, bare)
+        sitter = sit(recipe.spec, dress)
+        return packed({"spots": sitter.spots, "dress": key_of(dress)}, drawn(sitter))
 
     def pull(self, asked: dict) -> bytes:
         recipe, bare = self._recipe(asked), bool(asked.get("bare"))
@@ -261,7 +257,7 @@ class Studio:
         face, moved, off = pull(spec.face, handles[point], to / scale, where(spec, dress, point), self.grips, facing=facing, locked=recipe.locked, turns=turns)
         recipe = replace(recipe, spec=replace(spec, face=face))
         sitter = sit(recipe.spec, dress)
-        return packed({"spots": sitter.spots, "recipe": recipe.plain(), "moved": moved, "off": round(off * scale, 5)}, drawn(sitter))
+        return packed({"spots": sitter.spots, "dress": key_of(dress), "recipe": recipe.plain(), "moved": moved, "off": round(off * scale, 5)}, drawn(sitter))
 
     def check(self, asked: dict) -> dict:
         recipe = self._recipe(asked)
@@ -274,11 +270,12 @@ class Studio:
     # --- others ---
 
     def like(self, asked: dict) -> bytes:
-        plain, seed = self._recipe(asked).plain(), int(asked.get("seed", 0))
+        recipe, seed = self._recipe(asked), int(asked.get("seed", 0))
+        plain, bare = recipe.plain(), bool(asked.get("bare"))
         wild = min(1.0, max(0.05, float(asked.get("wild", 0.5))))
-        made = self.each(_relative, [(plain, seed * 9 + k, wild, bool(asked.get("bare"))) for k in range(9)])
+        made = self.each(_relative, [(plain, seed * 9 + k, wild, bare) for k in range(9)])
         arrays = {k: a for i, (_, s) in enumerate(made) for k, a in drawn(s, str(i)).items()}
-        return packed({"recipes": [p for p, _ in made], "spots": [s.spots for _, s in made]}, arrays)
+        return packed({"recipes": [p for p, _ in made], "spots": [s.spots for _, s in made], "dress": key_of(dress_of(recipe.spec, bare))}, arrays)
 
     def somebody(self, asked: dict) -> dict:
         """A stranger, except for whatever is locked."""
@@ -288,6 +285,8 @@ class Studio:
         for name in kept.locked:
             if name in CONTROLS:
                 face = face.but(**{name: kept.spec.face[name]})
+            elif name in SHELF:
+                spec = replace(spec, wears=wears_of({name: getattr(kept.spec.wears, name)}, spec.wears))
             else:
                 spec = replace(spec, **{name: getattr(kept.spec, name)})
         return {"recipe": Recipe("", replace(spec, face=eased(face, kept.locked)), kept.locked).plain()}
@@ -300,7 +299,7 @@ class Studio:
                 yours.append({"key": path.stem, "recipe": Recipe.read(path).plain()})
             except (RecipeError, OSError) as wrong:
                 broken.append(str(wrong))
-        start = [{"key": None, "recipe": Recipe(name.capitalize(), cast.dressed(face, i)).plain()} for i, (name, face) in enumerate(cast.CAST.items())]
+        start = [{"key": None, "recipe": Recipe(name.capitalize(), cast.member(name)).plain()} for name in cast.CAST]
         return {"yours": yours, "cast": start, "broken": broken}
 
     def seat(self, asked: dict) -> bytes:
@@ -308,9 +307,9 @@ class Studio:
         plains = asked.get("recipes")
         if not isinstance(plains, list) or len(plains) > 24:
             raise Refused(400, "that is not a list of up to 24 people")
-        plains = [Recipe.of(p).plain() for p in plains]
-        made = self.each(_seat, [(p, bool(asked.get("bare"))) for p in plains])
-        return packed({"spots": [s.spots for s in made]}, {k: a for i, s in enumerate(made) for k, a in drawn(s, str(i)).items()})
+        them = [Recipe.of(p) for p in plains]
+        made = self.each(_seat, [(r.plain(), False) for r in them])
+        return packed({"spots": [s.spots for s in made], "dress": [key_of(r.spec.wears) for r in them]}, {k: a for i, s in enumerate(made) for k, a in drawn(s, str(i)).items()})
 
     # --- kept ---
 
@@ -329,6 +328,13 @@ class Studio:
             raise Refused(409, "Their skin folds somewhere, and the game would show it. Ease the face back first.", faults=wrong)
         self.save(asked)
         return self.builder.begin(recipe, self.folder / f"{recipe.stem}.toml")
+
+    @staticmethod
+    def _dress(asked: dict) -> Wears:
+        try:
+            return dressed_as(asked.get("dress"))
+        except KeyError as wrong:
+            raise Refused(400, str(wrong.args[0])) from wrong
 
     @staticmethod
     def _recipe(asked: dict) -> Recipe:
@@ -453,7 +459,7 @@ def main() -> None:
     server = serve(studio, args.port)
     url = f"http://127.0.0.1:{server.server_address[1]}/"
     print(f"The creator is at {url}  (Ctrl+C stops it)\nPeople are kept in {studio.folder}", flush=True)
-    threading.Thread(target=lambda: (studio.grips, [plan(d) for d in DRESSES]), daemon=True).start()
+    threading.Thread(target=lambda: (studio.grips, [plan(cast.member(n).wears) for n in cast.CAST]), daemon=True).start()
     if not args.no_browser:
         webbrowser.open(url)
     try:

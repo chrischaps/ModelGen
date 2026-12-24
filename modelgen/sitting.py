@@ -6,8 +6,8 @@ asked for once; :func:`sit` is what does: where the points are, their flat colou
 light reaches into each hollow, and the lids part-way through a blink. The mesh is the one
 that ships. Nothing here is a likeness of it.
 
-How somebody is ``dress``-ed for looking at: ``worn`` with cap and beard, ``shaven`` with the cap
-alone, ``bare`` with neither, which is how a shape is best judged.
+A ``dress`` is one combination of things worn (:class:`modelgen.parts.Wears`), and everybody in it has
+the same mesh. :data:`modelgen.parts.BARE` is a head with nothing on it, which is how a shape is best judged.
 """
 
 from __future__ import annotations
@@ -20,24 +20,19 @@ import numpy as np
 from modelgen.face import Face
 from modelgen.form import Form
 from modelgen.generators import keeper as K
-from modelgen.head import CHIN, FORWARD_BY, Head, head_of
+from modelgen.head import CHIN, FORWARD_BY, head_of
+from modelgen.parts import BARE, SHELF, STUFF, Fit, Wears, wear
+from modelgen.sculpt import _handles
 
-DRESSES = ("worn", "shaven", "bare")
 SKINNED = ("head", "lids.R", "lids.L", "ear.R", "ear.L", "ear_in.R", "ear_in.L", "mouth", "mouth_in")      # what hollows darken
+OWN = ("head", "lids.R", "lids.L", "ear.R", "ear.L", "mouth")                                             # and what is its own handle
 SOLE = (0.030, 0.026, 0.023)
 WHITE = (0.78, 0.74, 0.68)
+MADE = {"skin": "skin", "eye": "eye", "lips": "lips", "rubber": "rubber", "sole": "rubber", **{k: s.made for k, s in STUFF.items()}}     # how a page lights a region; cloth if not said
 
 
-def dress_of(spec: K.KeeperSpec, bare: bool = False) -> str:
-    return "bare" if bare else "worn" if spec.beard else "shaven"
-
-
-def _head(form: Form, head: Head, dress: str) -> None:
-    if dress == "bare":
-        head.lay(form, 0)
-        head.brows(form, 0)
-    else:
-        K._head(form, 0, head, dress == "worn")
+def dress_of(spec: K.KeeperSpec, bare: bool = False) -> Wears:
+    return replace(BARE, brows=spec.wears.brows) if bare else spec.wears
 
 
 @lru_cache(maxsize=1)
@@ -52,9 +47,9 @@ def _body() -> Form:
     return form
 
 
-def _points(spec: K.KeeperSpec, dress: str) -> np.ndarray:
+def _points(spec: K.KeeperSpec, dress: Wears) -> np.ndarray:
     body, head, form = _body(), head_of(spec.face), Form("head")
-    _head(form, head, dress)
+    K._head(form, 0, head, dress)
     below = np.array(body.points)
     ring = body.grids["collar"].ids[-1]
     below[ring] = K.collar_end(head, 1)
@@ -66,7 +61,6 @@ class Plan:
     """What everybody in one ``dress`` shares. A ``corner`` is a vertex as one side of a hard edge sees it, in
     one region: ``vertex[c]`` is the point it stands on and ``smooth[c]`` the group it is shaded with."""
 
-    dress: str
     regions: list[str]
     triangles: np.ndarray          # (t, 3) corners
     vertex: np.ndarray
@@ -78,16 +72,32 @@ class Plan:
     lids: np.ndarray               # points a blink moves
 
 
+@lru_cache(maxsize=256)
+def plan(dress: Wears) -> Plan:
+    """Put together from pieces that are each worked out once, so that trying on a hat costs a hat."""
+    pieces = [_piece("body", "", False), _piece("head", str(K.first_row(dress)), False)]
+    pieces += [_piece(kind, getattr(dress, kind), dress.hat != "none") for kind in SHELF if SHELF[kind][getattr(dress, kind)].make]
+    regions = list(dict.fromkeys(r for p in pieces for r in p.regions))
+    before = {name: np.concatenate([[0], np.cumsum(sizes)[:-1]]).astype(int) for name, sizes in
+              (("points", [p.points for p in pieces]), ("corners", [len(p.vertex) for p in pieces]), ("groups", [p.smooth.max() + 1 for p in pieces]))}
+    joined = lambda name, by: np.concatenate([getattr(p, name) + n for p, n in zip(pieces, before[by])])      # noqa: E731
+    return Plan(regions, joined("triangles", "corners"), joined("vertex", "points"), joined("smooth", "groups"),
+                np.concatenate([np.array([regions.index(r) for r in p.regions])[p.region] for p in pieces]), sum(p.points for p in pieces),
+                [h for p in pieces for h in p.handles], joined("skinned", "points"), joined("lids", "points"))
+
+
 @lru_cache(maxsize=None)
-def plan(dress: str) -> Plan:
-    if dress not in DRESSES:
-        raise ValueError(f"nobody is dressed {dress!r}; there are {', '.join(DRESSES)}")
-    body, form = _body(), Form("head")
-    _head(form, head_of(Face()), dress)
-    shift = len(body.points)
-    faces = [(f.verts, f.region) for f in body.faces] + [(tuple(v + shift for v in f.verts), f.region) for f in form.faces]
-    hard = body.hard | {(a + shift, b + shift) for a, b in form.hard}
-    total = shift + len(form.points)
+def _piece(kind: str, name: str, hatted: bool) -> Plan:
+    """The mesh of one thing, on an ordinary head."""
+    if kind == "body":
+        form = _body()
+    else:
+        form, head = Form(kind), head_of(Face())
+        if kind == "head":
+            head.lay(form, 0, first_row=int(name))
+        else:
+            wear(Fit(form, head, 0, replace(BARE, **{"hat": "watch" if hatted else "none", kind: name})), [kind])
+    faces, hard, total = [(f.verts, f.region) for f in form.faces], form.hard, len(form.points)
     regions = list(dict.fromkeys(r for _, r in faces))
 
     # Round each vertex, faces are one smooth group as long as no hard edge stands between them.
@@ -122,14 +132,23 @@ def plan(dress: str) -> Plan:
         triangles += [(ids[0], ids[k], ids[k + 1]) for k in range(1, len(ids) - 1)]
     vertex, smooth, region = np.array(list(corners)).T
 
+    # A point of the skin is its own handle; one on a hat or in a beard is moved by the skin underneath it.
     handles: list = [None] * total
-    for part, grid in form.grids.items():
-        for (i, j), v in np.ndenumerate(grid.ids):
-            row = i + K.UNDER_CAP if part == "head" and dress != "bare" else i
-            handles[int(v) + shift] = handles[int(v) + shift] or (part, int(row), int(j))
-    skinned = sorted({v + shift for f in form.faces if f.part in SKINNED for v in f.verts})
-    lids = np.concatenate([form.grids[f"lids{t}"].ids[1:].ravel() for t in (".R", ".L")]) + shift
-    return Plan(dress, regions, np.array(triangles), vertex, smooth, region, total, handles, np.array(skinned), lids)
+    if kind != "body":
+        names, places = _bare_handles()
+        near = np.array(form.points) - (0.0, FORWARD_BY, CHIN + head.long)
+        handles = [names[int(((p - places) ** 2).sum(axis=1).argmin())] for p in near]
+        for part, grid in form.grids.items():
+            for (i, j), v in np.ndenumerate(grid.ids) if part in OWN else ():
+                handles[int(v)] = (part, int(i) + (int(name) if part == "head" else 0), int(j))
+    skinned = sorted({v for f in form.faces if f.part in SKINNED for v in f.verts})
+    lids = np.concatenate([form.grids[f"lids{t}"].ids[1:].ravel() for t in (".R", ".L")]) if kind == "head" else []
+    return Plan(regions, np.array(triangles), vertex, smooth, region, total, handles, np.array(skinned, int), np.array(lids, int))
+
+
+@lru_cache(maxsize=1)
+def _bare_handles():
+    return _handles(Face())
 
 
 def _normals(points: np.ndarray, triangles: np.ndarray) -> np.ndarray:
@@ -166,7 +185,7 @@ class Sitter:
 
 
 @lru_cache(maxsize=96)
-def sit(spec: K.KeeperSpec, dress: str) -> Sitter:
+def sit(spec: K.KeeperSpec, dress: Wears) -> Sitter:
     from modelgen.animations.keeper_clips import blink
     from modelgen.skeleton import deform
 
@@ -182,7 +201,7 @@ def sit(spec: K.KeeperSpec, dress: str) -> Sitter:
     light[p.skinned] = np.clip(1 - 0.85 * lost, 0.12, 1)
 
     wears = {"knit": spec.sweater, "sleeve": spec.sweater, "collar": spec.sweater, "canvas": spec.trousers, "leg": spec.trousers, "rubber": spec.boots,
-             "sole": SOLE, "skin": spec.skin, "hair": spec.hair, "eye": WHITE, "lips": K.lip_colour(spec), "wool": spec.cap}
+             "sole": SOLE, "skin": spec.skin, "eye": WHITE, "lips": K.lip_colour(spec), **{k: s.colour(spec) for k, s in STUFF.items()}}
     colour = np.array([wears[r] for r in p.regions])[p.region]
     skin = np.flatnonzero(p.region == p.regions.index("skin"))
     q = points[p.vertex[skin]]
@@ -203,7 +222,7 @@ def sit(spec: K.KeeperSpec, dress: str) -> Sitter:
     return Sitter(points, paint, shut, {**spots, "ball": head.ball * scale}, scale)
 
 
-def where(spec: K.KeeperSpec, dress: str, point: int):
+def where(spec: K.KeeperSpec, dress: Wears, point: int):
     """For :func:`modelgen.sculpt.pull`: where point ``point`` is on this figure with another face, from between the eyes, in the head's own metres."""
     def at(face: Face) -> np.ndarray:
         sitter = sit(replace(spec, face=face), dress)

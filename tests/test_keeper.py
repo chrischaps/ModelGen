@@ -3,6 +3,7 @@
 import math
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -61,6 +62,13 @@ class FormTests(unittest.TestCase):
             form.grid("wall", [np.c_[np.cos(t), np.sin(t), np.full(8, z)] for z in (0.0, 1.0)], region="tin", wrap=True, flip=flip)
             self.assertEqual(form.problems(), ["wall: inside out"] if flip else [])
 
+    def test_a_point_that_is_nowhere_is_named(self):
+        form = Form("Tail")
+        form.tube("tail", [(0, 0, 0), (0, -1, 0), (0, -1, -1)], radius=0.1, sides=6, region="hair", up=(0, 1, 0))      # up is the way it sets off
+        self.assertEqual(form.problems(), [])
+        form.points[3] = np.array([np.nan, 0, 0])
+        self.assertEqual(form.problems(), ["tail: a point that is not a number"])
+
     def test_a_hole_leaves_its_faces_out(self):
         form = Form("Wall")
         rows = [[(x, 0, z) for x in range(4)] for z in range(4)]
@@ -77,7 +85,7 @@ class FormTests(unittest.TestCase):
             self.assertLessEqual({f.chart for f in forms[1].faces}, {f.chart for f in forms[0].faces})
 
     def test_one_plan_means_one_set_of_weights(self):
-        a, b = keeper_form(PRESETS["keeper"]), keeper_form(PRESETS["mate"])
+        a, b = keeper_form(PRESETS["keeper"]), keeper_form(replace(PRESETS["mate"], wears=PRESETS["keeper"].wears))
         self.assertEqual([f.verts for f in a.faces], [f.verts for f in b.faces])
         # The mate's are not a copy: spread() measures edges on the plan, before it is reshaped.
         bones = keeper_skeleton().names

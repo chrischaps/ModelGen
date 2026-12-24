@@ -9,7 +9,12 @@
 
     [body]
     height = 0.96
-    beard = false
+
+    [wears]
+    hat = "none"
+    haircut = "bun"
+    beard = "none"
+    glasses = "half"
 
     [colours]
     cap = "#a5421f"
@@ -33,8 +38,9 @@ from pathlib import Path
 
 from modelgen.face import CONTROLS, Face
 from modelgen.generators.keeper import BODY, KeeperSpec
+from modelgen.parts import SHELF, wears_of
 
-COLOURS = ("skin", "hair", "iris", "cap", "sweater", "trousers", "boots")
+COLOURS = ("skin", "hair", "iris", "cap", "sweater", "trousers", "boots", "frames")
 PLAIN = KeeperSpec(face=Face())
 # Names Windows will not give a file, whatever comes after the dot.
 TAKEN = {"con", "prn", "aux", "nul", *(f"{d}{n}" for d in ("com", "lpt") for n in range(10))}
@@ -85,30 +91,36 @@ class Recipe:
     def of(cls, plain: Mapping) -> "Recipe":
         """From nested plain values, as TOML and JSON give them. Values past a control's end
         are held to it; names nobody knows are refused, so a slip of the pen is not lost."""
-        plain = _known("part of a recipe", plain, ("name", "locked", "face", "body", "colours"))
+        plain = _known("part of a recipe", plain, ("name", "locked", "face", "body", "wears", "colours"))
         name = plain.get("name", "")
         if not isinstance(name, str) or len(name) > 60:
             raise RecipeError("a name is up to 60 letters")
         face = _known("face control", plain.get("face", {}), CONTROLS)
         body = _known("body control", plain.get("body", {}), (*BODY, "beard"))
-        beard = body.pop("beard", PLAIN.beard)
-        if not isinstance(beard, bool):
-            raise RecipeError("beard is true or false")
+        wears = _known("thing to wear", plain.get("wears", {}), SHELF)
+        if "beard" in body:                                # as recipes were written before there was a choice of them
+            old = body.pop("beard")
+            if not isinstance(old, bool):
+                raise RecipeError("beard is true or false under [body]; under [wears] it has a name")
+            wears.setdefault("beard", "full" if old else "none")
+        for kind, choice in wears.items():
+            if not isinstance(choice, str) or choice not in SHELF[kind]:
+                raise RecipeError(f"there is no {kind} called {choice!r}; there are {', '.join(SHELF[kind])}")
         colours = _known("colour", plain.get("colours", {}), COLOURS)
         locked = plain.get("locked", [])
         if not isinstance(locked, (list, tuple)) or not all(isinstance(n, str) for n in locked):
             raise RecipeError("locked is a list of names")
-        _known("control to lock", dict.fromkeys(locked), (*CONTROLS, *BODY, "beard", *COLOURS))
-        spec = replace(PLAIN, face=Face.of({k: _number(k, v) for k, v in face.items()}), beard=beard,
+        _known("control to lock", dict.fromkeys(locked), (*CONTROLS, *BODY, *SHELF, *COLOURS))
+        spec = replace(PLAIN, face=Face.of({k: _number(k, v) for k, v in face.items()}), wears=wears_of(wears, PLAIN.wears),
                        **{k: BODY[k].hold(_number(k, v)) for k, v in body.items()}, **{k: light_of(v) for k, v in colours.items()})
         return cls(" ".join(name.split()), spec, tuple(dict.fromkeys(locked)))
 
     def plain(self) -> dict:
         """Nested plain values: only what differs from an ordinary keeper's plan."""
         body = {k: round(getattr(self.spec, k), 4) for k in BODY if abs(getattr(self.spec, k) - getattr(PLAIN, k)) > 1e-6}
-        body |= {} if self.spec.beard == PLAIN.beard else {"beard": self.spec.beard}
+        wears = {k: getattr(self.spec.wears, k) for k in SHELF if getattr(self.spec.wears, k) != getattr(PLAIN.wears, k)}
         face = {k: round(v, 4) for k, v in self.spec.face.given if abs(v - CONTROLS[k].rest) > 1e-6}
-        return {"name": self.name, "locked": list(self.locked), "face": face, "body": body,
+        return {"name": self.name, "locked": list(self.locked), "face": face, "body": body, "wears": wears,
                 "colours": {k: hexed(getattr(self.spec, k)) for k in COLOURS if hexed(getattr(self.spec, k)) != hexed(getattr(PLAIN, k))}}
 
     # --- to and from a file -------------------------------------------------------------------
@@ -118,7 +130,7 @@ class Recipe:
         say = lambda v: json.dumps(v, ensure_ascii=False) if not isinstance(v, float) else f"{v:g}"      # noqa: E731  a TOML string is a JSON one
         out = ["# Somebody made with ModelGen. Edit this by hand or with: python tools/creator.py", f"name = {say(plain['name'])}"]
         out += [f"locked = {say(plain['locked'])}"] if plain["locked"] else []
-        for table in ("face", "body", "colours"):
+        for table in ("face", "body", "wears", "colours"):
             if plain[table]:
                 out += ["", f"[{table}]", *(f"{k} = {say(v)}" for k, v in plain[table].items())]
         return "\n".join(out) + "\n"

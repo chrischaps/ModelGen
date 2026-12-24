@@ -5,6 +5,7 @@
     blender --background --python scripts/generate_face.py -- --cast                  # everybody in modelgen.cast
     blender --background --python scripts/generate_face.py -- --sweep nose_out,jaw_width    # each control at its two ends
     blender --background --python scripts/generate_face.py -- --random 12 --seed 3
+    blender --background --python scripts/generate_face.py -- --shelf haircut --wears glasses=round      # every hair there is
 """
 
 from __future__ import annotations
@@ -27,7 +28,9 @@ from modelgen.materials import MaterialSpec, make_material_from_spec  # noqa: E4
 from modelgen.preview import Shot, contact_sheet, setup_studio  # noqa: E402
 from modelgen.scene import reset_scene  # noqa: E402
 
-CLAY = {"skin": (0.52, 0.50, 0.48), "lips": (0.50, 0.47, 0.45), "hair": (0.40, 0.385, 0.37), "eye": (0.72, 0.71, 0.70), "iris": (0.13, 0.13, 0.13)}
+CLAY = {"skin": (0.52, 0.50, 0.48), "lips": (0.50, 0.47, 0.45), "hair": (0.40, 0.385, 0.37), "eye": (0.72, 0.71, 0.70), "iris": (0.13, 0.13, 0.13),
+        "locks": (0.30, 0.285, 0.27), "curls": (0.30, 0.285, 0.27), "wool": (0.42, 0.44, 0.46), "tweed": (0.42, 0.44, 0.46), "cloth": (0.42, 0.44, 0.46), "oilskin": (0.42, 0.44, 0.46),
+        "straw": (0.42, 0.44, 0.46), "band": (0.24, 0.25, 0.26), "leather": (0.10, 0.10, 0.105), "frames": (0.06, 0.06, 0.06)}
 FRONT, THREE, SIDE, BACK = (0.0, 1, 0.02), (0.62, 0.80, 0.06), (1, 0.0, 0.0), (0.5, -0.85, 0.1)
 
 
@@ -54,6 +57,8 @@ def main() -> None:
     p.add_argument("--cast", action="store_true")
     p.add_argument("--only", help="with --cast: these people, comma separated")
     p.add_argument("--sweep", help="controls, comma separated")
+    p.add_argument("--wears", default="", help="what they have on, as hat=flat,haircut=bob; nothing if not said")
+    p.add_argument("--shelf", help="everything on one shelf: hat, haircut, beard, brows or glasses")
     p.add_argument("--random", type=int, default=0)
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--views", default="", help="any of front,three,side,back")
@@ -81,13 +86,20 @@ def main() -> None:
     named = {"front": FRONT, "three": THREE, "side": SIDE, "back": BACK}
     views = [named[v] for v in args.views.split(",") if v] or ([FRONT, THREE, SIDE, BACK] if len(people) == 1 else [FRONT, THREE, SIDE] if args.sweep else [FRONT, THREE])
 
+    from modelgen import parts
+
+    on = parts.wears_of(dict(w.split("=") for w in args.wears.split(",") if w), parts.BARE)
+    if args.shelf:
+        made = [parts.bust(face, parts.wears_of({args.shelf: style}, on), args.detail, f"{name} {style}") for style in parts.SHELF[args.shelf] for name, face in people.items()]
+    else:
+        made = [parts.bust(face, on, args.detail, name) if args.wears else bust(face, args.detail, name) for name, face in people.items()]
+
     reset_scene()
     mats = {r: make_material_from_spec("clay_" + r, MaterialSpec((*c, 1), roughness=0.75)) for r, c in CLAY.items()}
     objects = []
-    for name, face in people.items():
-        form = bust(face, args.detail, name)
+    for form in made:
         for problem in form.problems():
-            print(f"[modelgen] {name}: {problem}")
+            print(f"[modelgen] {form.name}: {problem}")
         obj = form.build(mats)
         if args.wire:
             mod = obj.modifiers.new("Wire", "WIREFRAME")

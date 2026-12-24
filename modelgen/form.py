@@ -95,7 +95,9 @@ def frames_along(path: np.ndarray, up=None, *, closed: bool = False) -> list[tup
         tangents = [_unit(path[(i + 1) % n] - path[i - 1]) for i in range(n)]
     else:
         tangents = [_unit(path[min(i + 1, n - 1)] - path[max(i - 1, 0)]) for i in range(n)]
-    ref = np.asarray(up, float) if up is not None else np.eye(3)[int(np.argmin(np.abs(tangents[0])))]
+    ref = _unit(up) if up is not None else np.eye(3)[int(np.argmin(np.abs(tangents[0])))]
+    if abs(ref @ tangents[0]) > 0.999:                    # up is the way it sets off: no frame can stand on that
+        ref = np.eye(3)[int(np.argmin(np.abs(tangents[0])))]
     normal = _unit(ref - tangents[0] * (ref @ tangents[0]))
     out = []
     for t in tangents:
@@ -429,10 +431,12 @@ class Form:
         return out
 
     def problems(self) -> list[str]:
-        """What is wrong with the surface: faces of no area, an edge with three
+        """What is wrong with the surface: points that are nowhere, faces of no area, an edge with three
         faces, neighbours that face opposite ways, a whole part that is inside out
         (Blender draws both sides of a face and hides this; an engine does not)."""
-        out = []
+        out = [f"{part}: a point that is not a number" for part in dict.fromkeys(self.part_of[i] for i in np.flatnonzero(~np.isfinite(np.array(self.points).reshape(-1, 3)).all(axis=1)))]
+        if out:
+            return out
         used: set[int] = set()
         edges: dict[tuple[int, int], list[tuple[bool, str]]] = {}
         for f in self.faces:

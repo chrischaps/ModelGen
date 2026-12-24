@@ -94,10 +94,10 @@ def flex(form: Form, skeleton: Skeleton, poses: dict[str, Pose], *, parts=None) 
     trials = []
     for name, pose in poses.items():
         posed = deform(rest, weights, skeleton.matrices(pose))
-        ratio = np.linalg.norm(posed[edges[:, 0]] - posed[edges[:, 1]], axis=1) / length
+        ratio = np.linalg.norm(posed[edges[:, 0]] - posed[edges[:, 1]], axis=1) / length if len(edges) else np.ones(1)
         lo, mid, hi = np.percentile(ratio, [1, 50, 99])
-        girth, ring = min((_area(posed[ids]) / area, n) for n, ids, area in rings)
-        a = edges[int(np.argmax(ratio)), 0]
-        worst = f"{form.part_of[a]} {form.station[a]:.2f} along, {form.around[a]:.2f} around"
+        girth, ring = min((_area(posed[ids]) / area, n) for n, ids, area in rings) if rings else (1.0, "no ring")
+        a = edges[int(np.argmax(ratio)), 0] if len(edges) else None
+        worst = f"{form.part_of[a]} {form.station[a]:.2f} along, {form.around[a]:.2f} around" if len(edges) else "nothing gives"
         trials.append(Trial(name, float(lo), float(mid), float(hi), girth, ring, posed, float(ratio.max()), worst))
     return trials

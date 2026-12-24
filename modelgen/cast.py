@@ -53,6 +53,16 @@ CAST: dict[str, Face] = {
 }
 
 
+# What each of them has on, where it says something about them: hat, haircut, beard, brows, glasses.
+LOOKS: dict[str, tuple[str, str, str, str, str]] = {
+    "nan": ("none", "bun", "none", "fine", "half"), "pip": ("bobble", "mop", "none", "plain", "none"), "boxer": ("flat", "cropped", "stubble", "plain", "none"),
+    "clerk": ("none", "horseshoe", "none", "fine", "round"), "pilot": ("none", "tail", "none", "plain", "none"), "baker": ("none", "curls", "moustache", "plain", "none"),
+    "deckhand": ("watch", "mop", "none", "plain", "none"), "singer": ("none", "curls", "none", "fine", "none"), "admiral": ("peaked", "short", "chops", "awnings", "none"),
+    "fence": ("straw", "bob", "none", "fine", "none"), "warden": ("souwester", "short", "short", "plain", "none"), "sister": ("none", "plaits", "none", "fine", "square"),
+}
+HATTED = {"warden": "#c69a3f", "admiral": "#26344a", "fence": "#e0d6c2"}        # hats that come in one colour
+
+
 def anybody(seed: int, *, wild: float = 1.0) -> Face:
     """A stranger. Most people are ordinary in most ways, so a few controls go far and the
     rest stay near the middle. ``wild`` is how far."""
@@ -81,12 +91,17 @@ GREYS = ("#8d8780", "#b9b3aa", "#dcd8cf")
 IRISES = ("#3b2415", "#5b3a1c", "#6d6b34", "#4d7a72", "#3f6f94", "#7f8f99")
 KNITS = ("#3b4c61", "#6e6a5b", "#9c3b2b", "#c69a3f", "#e0d6c2", "#46604f", "#7a4a5e", "#2f3338", "#8fa3a8")
 CLOTHS = ("#453f39", "#2f3a4c", "#5f5a4e", "#6a4a34", "#37423a")
+FRAMES = ("#1d1a18", "#5a3a22", "#b08a3e", "#8d9296", "#6b2a24")
+HATS = ("none", "none", "none", "none", "watch", "watch", "bobble", "flat", "peaked", "souwester", "straw")
+CUTS = (("mop", "mop", "bob", "plaits", "curls", "short", "tail"), ("short", "short", "cropped", "curls", "bob", "bun", "tail", "mop"))       # the young, and the rest
+BEARDS = ("full", "short", "chin", "chops", "moustache", "stubble")
 RUBBERS = ("#84673c", "#2f3a33", "#c79a2e", "#34363a", "#7b3527")
 
 
 def dressed(face: Face, seed: int):
     """A body, clothes and colouring to go with a face: children are small, the old go grey."""
     from modelgen.generators.keeper import BODY, KeeperSpec
+    from modelgen.parts import Wears
     from modelgen.recipe import light_of
 
     dice = random.Random(f"clothes {seed}")
@@ -97,6 +112,21 @@ def dressed(face: Face, seed: int):
     skin = dice.randrange(len(SKINS))
     hair = dice.choice(GREYS if dice.random() < old * 1.3 else HAIRS[:3] if skin > 4 else HAIRS)     # any may be chosen by hand
     wears = {"skin": SKINS[skin], "hair": hair, "iris": dice.choice(IRISES), "cap": dice.choice(KNITS), "sweater": dice.choice(KNITS),
-             "trousers": dice.choice(CLOTHS), "boots": dice.choice(RUBBERS)}
-    beard = face["age"] > 24 and rugged > 0.1 and dice.random() < 0.55
-    return replace(KeeperSpec(), face=face, beard=beard, **{k: BODY[k].hold(v) for k, v in body.items()}, **{k: light_of(v) for k, v in wears.items()})
+             "trousers": dice.choice(CLOTHS), "boots": dice.choice(RUBBERS), "frames": dice.choice(FRAMES)}
+    bearded = face["age"] > 24 and rugged > 0.1 and dice.random() < 0.65
+    cuts = CUTS[0] if face["age"] < 14 else CUTS[1]
+    if old > 0.45 and rugged > 0 and dice.random() < 0.5:
+        cuts = ("horseshoe", "horseshoe", "none")
+    on = Wears(hat=dice.choice(HATS), haircut=dice.choice(cuts), beard=dice.choice(BEARDS) if bearded else "none",
+               brows="awnings" if old > 0.6 and dice.random() < 0.5 else "fine" if rugged < -0.4 else "plain",
+               glasses=dice.choice(("round", "square", "half") if old > 0.3 else ("round", "square")) if dice.random() < 0.15 + 0.3 * old else "none")
+    return replace(KeeperSpec(), face=face, wears=on, **{k: BODY[k].hold(v) for k, v in body.items()}, **{k: light_of(v) for k, v in wears.items()})
+
+
+def member(name: str):
+    """One of the twelve, dressed as themselves."""
+    from modelgen.parts import Wears
+    from modelgen.recipe import light_of
+
+    spec = dressed(CAST[name], list(CAST).index(name))
+    return replace(spec, wears=Wears(*LOOKS[name]), **({"cap": light_of(HATTED[name])} if name in HATTED else {}))

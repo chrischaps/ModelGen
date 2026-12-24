@@ -96,9 +96,22 @@ class CreatorTests(unittest.TestCase):
         self.assertEqual(self.ask("shape", {"recipe": {"face": {"wings": 1}}})[0], 400)
         self.assertEqual(self.ask("pull", {"recipe": {}, "point": 10 ** 9})[0], 400)
 
+    def test_somebody_else_keeps_what_is_locked(self):
+        mine = {"name": "", "locked": ["hat", "beard", "cap", "age"], "face": {"age": 51}, "wears": {"hat": "souwester", "beard": "chops"}, "colours": {"cap": "#c69a3f"}}
+        seen = set()
+        for seed in range(8):
+            other = self.ask("somebody", {"recipe": mine, "seed": seed})[1]["recipe"]
+            self.assertEqual((other["wears"]["hat"], other["wears"]["beard"], other["colours"]["cap"], other["face"]["age"]), ("souwester", "chops", "#c69a3f", 51))
+            seen.add(other["wears"].get("haircut"))
+        self.assertGreater(len(seen), 2)
+
+    def test_an_outfit_nobody_sells_is_refused(self):
+        for dress in ("none-short-full-plain-none", "crown-short-full-plain-none", "../x", None, 4):
+            self.assertEqual(self.ask("plan", {"dress": dress})[0], 200 if dress == "none-short-full-plain-none" else 400, dress)
+
     def test_an_unfinished_draft_is_made_whole(self):
         status, said = self.ask("check", {"recipe": {"face": {"age": 70}}})
-        self.assertEqual((status, set(said["recipe"])), (200, {"name", "locked", "face", "body", "colours"}))
+        self.assertEqual((status, set(said["recipe"])), (200, {"name", "locked", "face", "body", "wears", "colours"}))
         self.assertEqual(self.ask("check", {"recipe": {"face": {"a_control_long_gone": 1}}})[0], 400)
 
     def test_a_build_leaves_other_peoples_files_alone(self):

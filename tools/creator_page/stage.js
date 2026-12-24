@@ -17,9 +17,14 @@ in vec3 at; in vec3 n; in vec4 colour; in vec4 inLight; in float lift; flat in i
 uniform sampler2DShadow dark;
 uniform vec3 eye, keyWay, keyLight, fillWay, fillLight, rimWay, rimLight, sky, ground, accent, iris;
 uniform vec3 balls[2]; uniform vec3 gaze; uniform float ball, clay, soft;
-uniform int kind[12];              // what each region is made of: 0 cloth, 1 skin, 2 eye, 3 hair, 4 rubber, 5 lips
+uniform int kind[24];              // what each region is made of: 0 cloth, 1 skin, 2 eye, 3 hair, 4 rubber, 5 lips, 6 metal and polish, 7 curls
 out vec4 seenAs;
 vec3 light(vec3 c) { return pow(c, vec3(2.2)); }
+float hash(vec2 p) { return fract(sin(dot(p, vec2(41.7, 289.3))) * 43758.5); }
+float strand(float turn, float along) {          // hair runs down from the crown: noise round the head, drawn out along it
+  vec2 p = vec2(turn, along), i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+}
 float shade() {
   vec3 p = inLight.xyz / inLight.w * 0.5 + 0.5;
   if (p.z > 1.0 || min(p.x, p.y) < 0.012 || max(p.x, p.y) > 0.988) return 1.0;
@@ -35,12 +40,23 @@ void main() {
   vec3 N = normalize(n), E = normalize(eye - at), base = light(colour.rgb);
   float open = colour.a, gloss = 0.05, tight = 12.0, inner = made == 1 || made == 5 ? 1.0 : 0.0;
   if (clay > 0.5) {
-    base = made == 2 ? vec3(0.60) : made == 3 ? vec3(0.27, 0.262, 0.255) : made == 1 ? vec3(0.47, 0.44, 0.415) : made == 5 ? vec3(0.43, 0.40, 0.375) : vec3(0.36, 0.345, 0.33);
+    base = made == 2 ? vec3(0.60) : made == 3 || made == 7 ? vec3(0.27, 0.262, 0.255) : made == 1 ? vec3(0.47, 0.44, 0.415) : made == 5 ? vec3(0.43, 0.40, 0.375) : vec3(0.36, 0.345, 0.33);
     inner = 0.0; gloss = 0.06; tight = 16.0;
   } else if (made == 1) { gloss = 0.10; tight = 22.0; }
   else if (made == 5) { gloss = 0.16; tight = 34.0; }
   else if (made == 4) { gloss = 0.22; tight = 30.0; }
+  else if (made == 6) { gloss = 0.55; tight = 60.0; }
   else if (made == 0) { gloss = 0.0; }
+  if (made == 3 && clay < 0.5) {
+    vec3 c = (balls[0] + balls[1]) * 0.5 - vec3(0.0, 5.0 * ball, 0.0), d = (at - c) / ball;
+    float turn = atan(d.x, d.y), fine = strand(turn * 34.0, d.z * 0.7), broad = strand(turn * 9.0 + 3.0, d.z * 0.4 + 7.0);
+    base *= 0.62 + 0.44 * fine + 0.32 * broad;
+  }
+  if (made == 7 && clay < 0.5) {   // coils: how near the middle of the nearest one
+    vec3 p = at / ball * 1.7, i = floor(p); float near = 1.0;
+    for (int k = 0; k < 27; k++) { vec3 o = vec3(k % 3 - 1, (k / 3) % 3 - 1, k / 9 - 1), c = i + o; near = min(near, distance(p, c + vec3(hash(c.xy + c.z), hash(c.yz + 7.0 + c.x), hash(c.zx + 13.0 + c.y)))); }
+    base *= 1.45 - 1.15 * near;
+  }
   float glint = 0.0;
   if (made == 2) {                 // drawn on the ball itself, so it stays round and can look about
     vec3 c = distance(at, balls[0]) < distance(at, balls[1]) ? balls[0] : balls[1];
@@ -108,14 +124,14 @@ const LIGHTS = {
   day: { key: [-0.75, 0.80, 0.95], keyLight: [1.02, 0.95, 0.85], fill: [0.9, 0.6, 0.1], fillLight: [0.13, 0.16, 0.20], rim: [0.55, -0.85, 0.5], rimLight: [0.9, 1.0, 1.1], sky: [0.20, 0.24, 0.29], ground: [0.13, 0.11, 0.09], floor: 0.34 },
   dusk: { key: [-0.80, 0.85, 0.12], keyLight: [1.15, 0.66, 0.31], fill: [0.9, 0.3, 0.5], fillLight: [0.04, 0.07, 0.14], rim: [0.6, -0.8, 0.6], rimLight: [0.5, 0.8, 1.5], sky: [0.05, 0.075, 0.14], ground: [0.07, 0.045, 0.03], floor: 0.55 },
 };
-const MADE = { skin: 1, eye: 2, hair: 3, rubber: 4, sole: 4, lips: 5 };
+const MADE = { cloth: 0, skin: 1, eye: 2, hair: 3, rubber: 4, lips: 5, metal: 6, curls: 7 };
 
 /** The mesh plan everybody in one dress shares. */
 export class Plan {
   constructor(head, a) {
     Object.assign(this, head, a);
-    this.kinds = new Int32Array(12);
-    this.regions.forEach((r, i) => { this.kinds[i] = MADE[r] || 0; });
+    this.kinds = new Int32Array(24);
+    this.made.forEach((m, i) => { this.kinds[i] = MADE[m] || 0; });
     this.regionOf = Float32Array.from(this.region);
     this.shut = new Int32Array(this.points).fill(-1);
     this.lids.forEach((v, i) => { this.shut[v] = i; });
@@ -224,7 +240,7 @@ export class Sitter {
 const VIEWS = {
   face: { from: 'between', off: [0, 0.03, -0.035], far: 0.62 }, skull: { from: 'between', off: [0, 0, 0.02], far: 0.72 }, brow: { from: 'brow', off: [0, 0, -0.012], far: 0.36, mid: true },
   eyes: { from: 'between', off: [0, 0.04, -0.004], far: 0.32 }, nose: { from: 'nose', off: [0, 0, 0.012], far: 0.34, mid: true }, cheeks: { from: 'cheek', off: [0, 0, 0], far: 0.44, mid: true },
-  mouth: { from: 'mouth', off: [0, 0, -0.004], far: 0.32, mid: true }, jaw: { from: 'chin', off: [0, -0.02, 0.022], far: 0.44, mid: true }, ears: { from: 'ear', off: [0, 0.03, 0], far: 0.50, mid: true },
+  wears: { from: 'between', off: [0, 0, 0.004], far: 0.80 }, mouth: { from: 'mouth', off: [0, 0, -0.004], far: 0.32, mid: true }, jaw: { from: 'chin', off: [0, -0.02, 0.022], far: 0.44, mid: true }, ears: { from: 'ear', off: [0, 0.03, 0], far: 0.50, mid: true },
   neck: { from: 'chin', off: [0, -0.04, -0.02], far: 0.52, mid: true },
 };
 
@@ -362,13 +378,13 @@ export class Stage {
     this.draw(s, { ...this.cam, seen: times(lift, this.cam.seen) }, [0, 0, c.width, c.height], { floor: true });
   }
   /** A portrait on a small 2D canvas. Drawn in a corner of the stage and copied before anybody sees. */
-  portrait(sitter, small) {
+  portrait(sitter, small, { view = 'face', far = 1, yaw = 0.42 } = {}) {
     const gl = this.gl, w = small.width, h = small.height, c = this.canvas;
     if (c.width < w || c.height < h) return false;
     sitter.gaze = [0, 1, 0]; sitter.step(1, 0);
     gl.disable(gl.SCISSOR_TEST); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     const clay = this.clay; this.clay = false;
-    this.draw(sitter, this.camera(sitter, w / h, { yaw: 0.42, pitch: 0.04, far: 1.0 }, this.aim(sitter, 'face')), [0, c.height - h, w, h]);
+    this.draw(sitter, this.camera(sitter, w / h, { yaw, pitch: 0.04, far }, this.aim(sitter, view)), [0, c.height - h, w, h]);
     this.clay = clay;
     const g = small.getContext('2d'); g.clearRect(0, 0, w, h); g.drawImage(c, 0, 0, w, h, 0, 0, w, h);
     return true;

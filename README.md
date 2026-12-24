@@ -15,7 +15,8 @@ engines (e.g. Flint).
 python tools\creator.py
 ```
 opens a page on this computer: somebody on a turntable, with sliders beside them. Pull on the face to
-shape it, drag beside it to turn it. Lock what you like, then ask for *Someone else* or *Nine more like
+shape it, drag beside it to turn it. *Wears* has hats, hair, beards, eyebrows and glasses, each shown on
+them, and any of them goes with any other. Lock what you like, then ask for *Someone else* or *Nine more like
 this*. Save writes one small recipe to `~/ModelGen/characters`,
 outside this repo (set `MODELGEN_CHARACTERS` or pass `--characters` to keep them elsewhere, in a game's repo say); Build has Blender paint them, checks the file and
 photographs it in Flint, in about a minute. It needs Python 3.11+ with numpy.
@@ -25,6 +26,11 @@ name = "Old Nan"          # oldnan.toml: edit it by hand, or open it on the page
 [face]
 age = 84
 mouth_corners = 1
+[wears]                   # what isn't said is a watch cap, a side parting, a full beard, plain brows, no glasses
+hat = "none"
+haircut = "bun"
+beard = "none"
+glasses = "half"
 [colours]
 cap = "#a5421f"
 ```
@@ -52,7 +58,8 @@ cap = "#a5421f"
 #    73 bones, Watch / WalkCycle / RaiseLight, one 1024 atlas. Also --preset mate, boy
 .\tools\run_blender.ps1 scripts\generate_face.py -- --cast
 # -> twelve people in grey clay, no paint to flatter them. Also --set nose_out=0.8 --set age=70,
-#    --sweep jaw_width (a control at its two ends), --random 12 --seed 3
+#    --sweep jaw_width (a control at its two ends), --random 12 --seed 3,
+#    --shelf haircut (everything on one shelf), --wears hat=flat,glasses=round
 .\tools\run_blender.ps1 scripts\generate_keeper.py -- --stage flex
 # -> the same figure through its range of motion: a table of measurements and a picture of each
 .\tools\run_blender.ps1 scripts\generate_quay.py

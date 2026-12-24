@@ -31,9 +31,16 @@ class RecipeTests(unittest.TestCase):
     def test_a_slip_of_the_pen_is_named(self):
         for plain, said in (({"face": {"nose_lenght": 1}}, "nose_lenght"), ({"body": {"wings": 1}}, "wings"), ({"colours": {"cap": "red"}}, "red"),
                             ({"face": {"age": "old"}}, "age"), ({"face": {"age": float("nan")}}, "age"), ({"locked": ["wings"]}, "wings"),
-                            ({"hat": 1}, "hat"), ({"body": {"beard": 1}}, "beard"), ({"name": "x" * 61}, "60")):
+                            ({"wears": {"scarf": "red"}}, "scarf"), ({"wears": {"hat": "crown"}}, "souwester"), ({"wears": {"hat": ["watch"]}}, "watch"), ({"hat": 1}, "hat"), ({"body": {"beard": 1}}, "beard"), ({"name": "x" * 61}, "60")):
             with self.assertRaisesRegex(RecipeError, said):
                 Recipe.of(plain)
+
+    def test_recipes_from_before_there_was_a_choice_still_open(self):
+        for old, now in ((True, "full"), (False, "none")):
+            recipe = Recipe.of({"name": "Old", "locked": ["beard"], "body": {"beard": old}})
+            self.assertEqual((recipe.spec.wears.beard, recipe.locked), (now, ("beard",)))
+            self.assertNotIn("beard", recipe.plain()["body"])
+            self.assertEqual(Recipe.of(recipe.plain()), recipe)
 
     def test_values_past_the_end_are_held_to_it(self):
         spec = Recipe.of({"face": {"nose_out": 9}, "body": {"height": 9}}).spec
