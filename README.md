@@ -27,7 +27,10 @@ engines (e.g. Flint).
 #    wood, a glowing flame), glass, and a Flint prefab with its collider and light
 .\tools\run_blender.ps1 scripts\generate_keeper.py -- --preset keeper
 # -> a stylised, animated character inside a character's budget: keeper.glb + keeper_lod1.glb,
-#    71 bones, Watch / WalkCycle / RaiseLight, one 1024 atlas. Also --preset mate, boy
+#    73 bones, Watch / WalkCycle / RaiseLight, one 1024 atlas. Also --preset mate, boy
+.\tools\run_blender.ps1 scripts\generate_face.py -- --cast
+# -> twelve people in grey clay, no paint to flatter them. Also --set nose_out=0.8 --set age=70,
+#    --sweep jaw_width (a control at its two ends), --random 12 --seed 3
 .\tools\run_blender.ps1 scripts\generate_keeper.py -- --stage flex
 # -> the same figure through its range of motion: a table of measurements and a picture of each
 .\tools\run_blender.ps1 scripts\generate_quay.py
@@ -35,7 +38,7 @@ engines (e.g. Flint).
 #    quay.glb, seams tested, with a prefab whose collider is the stone itself
 python tools\flint_lab.py quay --sea -1.45 --settle 4 --with lantern@-1,0.6,0   # does it hold things up?
 python tools\flint_lab.py lantern      # render the exported file in Flint, day and dusk
-python tools\flint_lab.py keeper --light dusk --clip RaiseLight --at 2.3 --with lantern@0.053,1.014,-0.642,-118
+python tools\flint_lab.py keeper --light dusk --clip Keeper_RaiseLight --at 2.3 --with lantern@0.053,1.014,-0.642,-118
 .\tools\run_blender.ps1 scripts\generate_turnaround.py -- humanoid:stylized --pose WalkCycle:9
 # -> model sheet of a preset (default, hero, stylized, stocky, slender) with close-ups
 .\tools\run_blender.ps1 scripts\generate_breathing_idle.py -- --frames 96 --depth 1.0
@@ -54,7 +57,8 @@ Two scripts need files that aren't in the repo because they aren't ours to share
 modelgen/            package (importable from inside Blender)
   form.py            named geometry: Form.lathe() / tube() / grid() / disc() / box(), each
                      vertex at a station along a part; pack() lays out one chart per part,
-                     build() makes the mesh with UVs, hard edges, weights and part names
+                     build() makes the mesh with UVs, hard edges, weights and part names;
+                     look() says how folded skin is shaded, for when it unrolls
   asset.py           AssetSpec, Budget, BUDGETS by kind (hero, character, prop, kit), and
                      ENGINE: what Flint was seen to do with a file
   ship.py            ship_still(): levels + painted regions -> atlas, distance bands measured
@@ -69,6 +73,12 @@ modelgen/            package (importable from inside Blender)
                      along the surface, share_with() a half-turn joint
   flex.py            flex(form, skeleton, poses): stretch, tears and ring girth in every pose,
                      held to Limits
+  face.py            Face: 73 controls as plain numbers. Six broad ones (age, weight, ...) move
+                     many of the fine ones, and the fine ones can still be moved after
+  head.py            Head(face): bones and soft tissue blended as a distance field, and one fixed
+                     mesh plan cast onto it: skin, lids, lips, ears, eyes. Weights are measured
+                     once and serve everybody; faults() finds folds and eyes through lids
+  cast.py            twelve people as recipes; anybody(seed) makes a stranger
   scene.py           reset_scene(), select_only(), edit-mode vocabulary:
                      select_faces_by_normal(), extrude_faces(), scale_selection(),
                      bevel_edges(), add_modifier(), shade_smooth()
@@ -128,6 +138,18 @@ tools/               run_blender.ps1 launcher
 tests/               unittest suite, run via tests/run_tests.py inside Blender
 output/              generated files (gitignored)
 ```
+
+## Faces
+```python
+from modelgen.face import Face
+from modelgen.head import Head
+Head(Face.of(age=70, weight=-0.3, nose_out=0.9, jaw_width=0.5)).faults()      # [] when it is sound
+```
+A face is a list of numbers and nothing else, so a slider, a script or a sentence can all write
+one. `KeeperSpec(face=...)` puts it on a body with the same rig, UVs and clips as everyone else.
+`tests/test_head.py` builds 300 strangers and every control at both ends, and breaks a head four
+ways to see the check object. The limit: with *every* control at an extreme at once, about three
+heads in ten still fold somewhere, so whatever makes faces should ask `faults()` before keeping one.
 
 ## Adding an animation clip
 Clips live in `modelgen/animations/<clip>.py` as `build_<clip>(armature, bones=...)`

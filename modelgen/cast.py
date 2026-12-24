@@ -1,0 +1,72 @@
+"""Cast - a dozen people to try the head on, and as many strangers as you like.
+
+The twelve are the test this head was built to pass: in grey clay, with no hair and no
+hats, they should plainly be twelve people. Each is written the way a person is
+described, broad things first, and then what one would remember them by.
+"""
+
+from __future__ import annotations
+
+import random
+
+from modelgen.face import BROAD, CONTROLS, FINE, Face
+
+CAST: dict[str, Face] = {
+    # A net-mender's grandmother: soft, folded, amused.
+    "nan": Face.of(age=84, weight=0.15, rugged=-0.6, softness=0.3, cartoon=0.5, face_length=-0.8, head_width=0.2, mouth_corners=1.0, eye_tilt=-0.9, eye_size=-0.3, nose_length=0.1, tip_size=1.0,
+                   chin_out=1.0, chin_width=-0.3, cheekbone_height=0.5, cheekbone_out=1.0, mouth_width=0.6, ear_lobe=0.6, cheek_fold=0.8, uneven=0.25),
+    # Seven, gap-toothed, all forehead and ears.
+    "pip": Face.of(age=7, cartoon=0.5, ear_out=1.0, ear_size=0.4, eye_spacing=0.35, tip_angle=0.4, mouth_corners=0.6, cheek_full=0.2),
+    # Twenty years of other people's fists.
+    "boxer": Face.of(age=52, weight=0.35, rugged=1.0, cartoon=0.3, nose_crook=1.0, nose_width=0.9, bridge_height=-1.0, nose_hump=-0.5, nose_out=-0.7, bridge_width=0.8,
+                     jaw_width=1.0, chin_width=0.6, face_length=-0.3, ear_size=-0.3, ear_out=0.3, eye_open=-0.4, lid_heavy=0.8, neck_width=0.7, uneven=0.5, crown_height=-0.6),
+    # Tall, thin, sees everything over the top of a ledger.
+    "clerk": Face.of(age=61, weight=-1.0, rugged=-0.1, softness=-0.4, cartoon=0.45, face_length=1.0, head_width=-1.0, crown_height=0.4, jaw_width=-0.8, ear_size=0.4, nose_length=0.9, nose_out=0.9, nose_hump=0.8, nose_width=-0.7,
+                     mouth_width=-0.4, upper_lip=-0.7, chin_width=-0.7, brow_arch=0.8, brow_height=0.6, eye_spacing=-0.5, mouth_corners=-0.5),
+    # Broad cheekbones, wide-set eyes, a level look.
+    "pilot": Face.of(age=34, weight=-0.15, rugged=-0.45, softness=-0.5, cartoon=0.4, face_length=-0.4, chin_width=-0.6, head_width=0.5, cheekbone_width=1.0, cheekbone_out=1.0, cheekbone_height=0.6, eye_spacing=0.6,
+                     eye_tilt=0.9, bridge_height=-0.6, nose_width=0.2, upper_lip=0.4, lower_lip=0.4, jaw_width=-0.2, brow_angle=0.4, lid_heavy=0.4, eye_depth=-0.5),
+    # A baker, and he eats.
+    "baker": Face.of(age=47, weight=1.0, softness=0.6, cartoon=0.7, face_length=-0.5, crown_height=-0.5, head_width=0.5, mouth_corners=0.8, tip_size=0.7, nose_length=-0.4, chin_height=-0.5, brow_height=0.5,
+                     brow_arch=0.6, eye_size=-0.3, ear_out=-0.4),
+    # Young, long in the jaw, not grown into his nose yet.
+    "deckhand": Face.of(age=19, weight=-0.7, rugged=0.25, cartoon=0.5, face_length=0.9, head_width=-0.4, chin_height=0.8, chin_out=0.6, nose_out=0.7, nose_width=0.3, ear_out=0.8, ear_size=0.5,
+                        neck_width=-0.4, neck_apple=1.0, mouth_width=0.6, lower_lip=0.5, eye_depth=0.3, brow_thick=0.5, brow_spacing=-0.5),
+    # Full lips, broad nose, high round forehead; she sings.
+    "singer": Face.of(age=29, weight=0.55, rugged=-0.75, softness=0.4, cartoon=0.45, head_width=0.5, face_length=-0.4, upper_lip=1.0, lower_lip=1.0, mouth_width=0.9, mouth_out=0.9, nose_width=1.0,
+                      nose_out=-0.5, bridge_height=-0.8, nostril_flare=0.8, forehead_slope=-1.0, crown_height=0.5, eye_tilt=0.6, eye_size=0.3, lid_heavy=0.5, cupid_bow=0.4, cheekbone_out=0.6,
+                      mouth_corners=0.5, chin_height=-0.2, neck_width=-0.3),
+    # An old admiral: hooked, hollow, eyebrows like awnings.
+    "admiral": Face.of(age=76, weight=-0.8, rugged=0.8, cartoon=0.5, head_width=-0.3, nose_hump=1.0, nose_out=0.8, tip_angle=-0.8, nose_length=0.4, brow_thick=1.0, brow_ridge=0.6, eye_depth=0.8,
+                       chin_out=0.6, cheek_full=-0.3, mouth_corners=-0.8, ear_size=0.4, forehead_slope=0.5, brow_angle=0.5),
+    # Sharp little chin, big eyes, up to something.
+    "fence": Face.of(age=26, weight=-0.35, rugged=-0.8, softness=-0.3, cartoon=0.7, chin_width=-0.8, jaw_width=-0.6, eye_size=0.4, eye_tilt=0.7, tip_angle=0.7, nose_length=-0.4,
+                     mouth_crook=0.8, brow_crook=0.8, brow_arch=0.5, mouth_width=0.3, ear_point=0.35, face_length=-0.3),
+    # Square, plain, forty; has the keys to everything.
+    "warden": Face.of(age=44, weight=0.4, rugged=0.75, softness=-0.1, cartoon=0.4, crown_height=-0.8, jaw_width=1.0, jaw_drop=0.6, chin_width=0.9, head_width=0.4, face_length=0.1, brow_arch=-0.8, brow_height=-0.4,
+                      eye_size=-0.6, eye_spacing=0.2, upper_lip=-0.8, lower_lip=-0.3, mouth_width=0.2, nose_width=0.3, chin_cleft=0.8),
+    # Thirteen, all of it growing at different speeds, and embarrassed.
+    "sister": Face.of(age=13, weight=-0.8, rugged=-0.3, cartoon=0.45, head_width=-0.7, face_length=0.9, nose_length=0.6, nose_out=0.5, nose_width=-0.4, mouth_width=-0.2, brow_angle=-0.8, brow_height=0.5,
+                      eye_tilt=-0.6, eye_size=0.2, overbite=1.0, mouth_out=0.5, chin_out=-0.8, mouth_corners=-0.3, ear_out=0.8, ear_size=0.3, neck_width=-0.6),
+}
+
+
+def anybody(seed: int, *, wild: float = 1.0) -> Face:
+    """A stranger. Most people are ordinary in most ways, so a few controls go far and the
+    rest stay near the middle. ``wild`` is how far."""
+    dice = random.Random(seed)
+    v = {"age": dice.uniform(5, 90), "weight": dice.uniform(-1, 1), "rugged": dice.uniform(-1, 1), "softness": dice.uniform(-1, 1),
+         "cartoon": dice.uniform(0, 1), "uneven": dice.uniform(0, 1) ** 2}
+    for name in FINE:
+        v[name] = max(-1.0, min(1.0, dice.gauss(0, 0.30) * wild))
+    for name in dice.sample(FINE, 8):
+        v[name] = dice.uniform(-1, 1) * min(1.0, wild)
+    return Face.of(v)
+
+
+def extreme(seed: int) -> Face:
+    """Nobody: every control at one end or the other. What the surface has to survive."""
+    dice = random.Random(seed)
+    v = {n: dice.choice((CONTROLS[n].low, CONTROLS[n].high)) for n in FINE}
+    v |= {n: dice.uniform(CONTROLS[n].low, CONTROLS[n].high) for n in BROAD}
+    return Face.of(v)

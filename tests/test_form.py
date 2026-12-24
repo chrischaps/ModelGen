@@ -140,6 +140,23 @@ class LayoutTests(unittest.TestCase):
         self.assertGreaterEqual(sum(e.use_edge_sharp for e in obj.data.edges), 12)
         self.assertEqual(len(obj.data.polygons), len(form.faces))
 
+    def test_a_surface_can_be_told_how_to_shade(self):
+        reset_scene()
+        form = Form("cup")
+        cup = form.lathe("cup", CUP, sides=12, region="a")
+        told = {v: (0.0, 0.0, -1.0) for v in cup.ring(2)}
+        form.harden(cup.ring(2))
+        form.look([*cup.ring(1), *cup.ring(2)], told)
+        obj = form.build({"a": make_material_from_spec("clay", MaterialSpec((0.5, 0.5, 0.5, 1)))}, form.pack(256))
+        ups = [[], []]
+        for f, poly in zip(form.faces, obj.data.polygons):
+            within = set(f.verts) <= {*cup.ring(1), *cup.ring(2)}
+            for v, loop in zip(f.verts, poly.loop_indices):
+                if v in told:
+                    ups[within].append(obj.data.corner_normals[loop].vector.z)
+        self.assertLess(max(ups[1]), -0.999)          # told
+        self.assertGreater(min(ups[0]), 0.9)          # the rim beyond the edge keeps its own
+
 
 class BudgetTests(unittest.TestCase):
     def test_specs_know_their_kind(self):

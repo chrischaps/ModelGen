@@ -130,6 +130,21 @@ class MotionTests(unittest.TestCase):
         self.assertGreater(STANCE, 0.5)              # some of the time both feet are down: that is walking
 
 
+    def test_a_walking_leg_is_nearly_straight_as_the_heel_lands(self):
+        def bend(s, pose):
+            m = s.matrices(pose)
+            hip, knee, ankle = ((m[s.index[b]] @ np.r_[s[b].head, 1.0])[:3] for b in ("thigh.R", "shin.R", "foot.R"))
+            a, b = knee - hip, ankle - knee
+            return math.degrees(math.acos(np.clip(a @ b / np.linalg.norm(a) / np.linalg.norm(b), -1, 1)))
+
+        for name, spec in PRESETS.items():
+            s = keeper_skeleton(spec)
+            at_strike, taking_weight, passing = (bend(s, walk(s, p)) for p in (0.0, 0.10, 0.30))
+            self.assertLess(at_strike, 10.0, f"{name} lands on a bent leg")
+            self.assertGreater(taking_weight, at_strike + 5.0, f"{name}'s knee does not give")
+            self.assertLess(passing, 12.0, f"{name} walks in a crouch")
+
+
 class ShipTests(unittest.TestCase):
     def test_ships_within_budget(self):
         reset_scene()

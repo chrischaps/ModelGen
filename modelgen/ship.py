@@ -14,7 +14,7 @@ beside it.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import bpy
@@ -65,7 +65,7 @@ def switch_distance(error: float) -> float:
     return error * SCREEN_HEIGHT / (2.0 * math.tan(math.radians(FIELD_OF_VIEW / 2.0)) * PIXELS)
 
 
-def _paint(spec: AssetSpec, forms: list[Form], materials: dict, out: Path, *, size, loose, samples, occlusion, aside=()):
+def _paint(spec: AssetSpec, forms: list[Form], materials: dict, out: Path, *, size, loose, samples, occlusion, aside=(), lit=None):
     """One layout, one bake, and what every level then wears."""
     ensure_object_mode()
     layout = forms[0].pack(size, loose=loose)
@@ -74,25 +74,27 @@ def _paint(spec: AssetSpec, forms: list[Form], materials: dict, out: Path, *, si
         if strange:
             raise FormError(f"level {i} has charts the nearest level does not: {', '.join(strange)}")
     solid = [r for r in forms[0].regions if r not in loose]
-    sitter = forms[0].only(solid).build(materials, layout, name=f"{spec.name}_bake", aside=aside)
-    atlas = bake_atlas(sitter, out / f"{spec.name.lower()}_textures", spec.name, size=size, samples=samples, occlusion=occlusion)
+    # The bake reads the surface as it is; how it is told to shade is for the finished mesh alone.
+    sitter = replace(forms[0].only(solid), looks=[]).build(materials, layout, name=f"{spec.name}_bake", aside=aside)
+    atlas = bake_atlas(sitter, out / f"{spec.name.lower()}_textures", spec.name, size=size, samples=samples, occlusion=occlusion,
+                       lit=[(layout.rects[chart][:4], least) for chart, least in (lit or {}).items()])
     select_only(sitter)
     bpy.ops.object.delete()
     return layout, atlas, {**materials, **dict.fromkeys(solid, make_atlas_material(spec.name, atlas))}
 
 
 def ship_character(spec: AssetSpec, forms: list[Form], materials: dict, skeleton, clips: dict, out: str | Path, *,
-                   size: int = 1024, samples: int = 48, occlusion: float = 0.6, aside=(), blend: bool = True) -> Shipped:
+                   size: int = 1024, samples: int = 48, occlusion: float = 0.6, aside=(), lit=None, blend: bool = True) -> Shipped:
     """Build, bake, rig, animate, export and check a skinned asset from its levels.
     ``clips`` maps a name to ``(pose_at(phase), seconds)``. Parts ``aside`` share their
-    twin's paint. Each level is a file of its own (the engine draws every skinned level
+    twin's paint. ``lit`` maps a chart that moves (a lid) to the least baked light it keeps. Each level is a file of its own (the engine draws every skinned level
     it finds in one) and carries the clips itself."""
     from modelgen.animation import push_down
     from modelgen.skeleton import build_armature, key_clip, show_pose
 
     out = Path(out)
     stem = spec.name.lower()
-    layout, atlas, dressed = _paint(spec, forms, materials, out, size=size, loose=(), samples=samples, occlusion=occlusion, aside=aside)
+    layout, atlas, dressed = _paint(spec, forms, materials, out, size=size, loose=(), samples=samples, occlusion=occlusion, aside=aside, lit=lit)
     levels = [form.build(dressed, layout, name=f"{spec.name}_LOD{i}" if len(forms) > 1 else spec.name) for i, form in enumerate(forms)]
     arm = build_armature(skeleton, f"{spec.name}Rig")
     for level in levels:
