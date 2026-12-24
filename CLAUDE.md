@@ -57,6 +57,11 @@ Skeletal clips are kept by bare name across every loaded model. Two characters t
 `Watch` both play the last one's, and stand at the wrong height. Clips are `<Asset>_<Clip>`, and
 `check_asset` refuses others. Look at characters **together**, not only one at a time.
 
+## Engine limits worked around here
+Filed 2026-12-24 on chrischaps/Flint; when one closes, the workaround can go: clip names #2428,
+texture names #2429, holding a thing in a hand #2430, skinned levels #2431, shared textures #2432,
+texture compression #2433, `base_color_*` on bounds #2434, helper joints at run time #2435.
+
 ## Running
 - Headless via `tools/run_blender.ps1`. Tests live in `tests/` and run inside Blender
   (`tools/run_blender.ps1 tests/run_tests.py`).

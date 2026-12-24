@@ -22,16 +22,16 @@ class Engine:
 
     max_bones: int = 256
     max_influences: int = 4
-    # Textures are kept by name within a model: two images called the same are one.
+    # Textures are kept by name within a model: two images called the same are one (Flint #2429).
     textures_by_name: bool = True
     # Skeletal clips are kept by name across *every* model loaded: with two characters
-    # that each bring a "Watch", both play the last one's, on the wrong bones' lengths.
+    # that each bring a "Watch", both play the last one's, on the wrong bones' lengths (Flint #2428).
     clips_by_name: bool = True
     # `flint_lod` bands are read on still meshes only. Several skinned levels in one
-    # file all draw at once, so a character ships one file per level.
+    # file all draw at once, so a character ships one file per level (Flint #2431).
     skinned_lods: bool = False
     morph_targets: bool = False
-    # Uploaded as RGBA8 with mips, whatever the PNG weighed.
+    # Uploaded as RGBA8 with mips, whatever the PNG weighed (Flint #2433), once a model (#2432).
     bytes_per_texel: float = 4.0 * 4.0 / 3.0
 
 
