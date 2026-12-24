@@ -76,6 +76,13 @@ class SurfaceTests(unittest.TestCase):
         with self.assertRaises(FormError):
             form.lathe("odd", [(0.03, 0.3), (0.0, 0.4)], sides=7, region="b", first=neck.ring(-1))
 
+    def test_a_name_is_used_once(self):
+        """The second would take the first one's place in ``grids``, and with it its weights."""
+        form = Form("two arms")
+        form.lathe("arm", [(0.1, 0.0), (0.1, 0.2)], sides=6, region="a")
+        with self.assertRaises(FormError):
+            form.lathe("arm", [(0.2, 0.0), (0.2, 0.2)], sides=6, region="a")
+
     def test_unsound_surfaces_are_refused(self):
         form = Form("bad")
         a, b, c, d, e = (form.point(p, "p") for p in ((0, 0, 0), (1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1)))

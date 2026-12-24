@@ -46,6 +46,15 @@ Start from `generators/keeper.py`. The order matters: fix the model before the w
   `SHELF`, one entry in `STUFF` for each new region. Page, recipe, paint and tests read those. Parts never look at
   each other's vertices; they meet at the hat line (`Fit.line`). A flat face between four points that clear a
   round skull can still cut into it, so test the middles of faces, on many heads (`tests/test_parts.py`).
+- **What a body wears is cut from one block** (`modelgen.parts.tailor`). A garment is a description on a shelf, not a
+  mesh: the outermost layer *is* the trunk, and what is sewn on it (`Tailor.on`, `patch`, `strap`) is placed by row
+  and column of the cloth and takes its weights. Garments meet at the neck, armhole, waist and boot top, nowhere else.
+- **Ask whether there is a whole person.** Every piece of a jacket over a skirt was sound, and the skirt was not there:
+  only a picture showed it. `tests/test_clothes.py` now looks straight through every pair of garments. A new way for
+  parts to leave each other out needs the same question asked of it.
+- **A thin lining comes through a bent face** unless both are cut along the same diagonal (`Form.grid(fold=...)`). It
+  shows as a hard-edged dark patch in the bake, on one side only. Straps must follow the cloth across as well as along.
+- **One name, one thing.** A bare arm called `arm` took the paint and weights of a pair of spectacles' arms.
 - **Somebody is a `Recipe`** (`modelgen.recipe`), one small file. Anything that makes people (page, script,
   text) writes one and leaves what is `locked` alone; people Chris makes live in `~/ModelGen/characters`, never in this repo; ask `sculpt.eased()` before keeping a face.
 - **The creator page shows the mesh that ships** (`modelgen.sitting`), never a likeness: a test holds the two

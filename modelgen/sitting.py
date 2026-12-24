@@ -21,38 +21,40 @@ from modelgen.face import Face
 from modelgen.form import Form
 from modelgen.generators import keeper as K
 from modelgen.head import CHIN, FORWARD_BY, head_of
-from modelgen.parts import BARE, SHELF, STUFF, Fit, Wears, wear
+from modelgen.parts import BARE, CLOTHES, HEAD, SHELF, STUFF, Fit, Wears, wear
+from modelgen.parts.stuff import stripes
+from modelgen.parts.tailor import neck_end
 from modelgen.sculpt import _handles
 
 SKINNED = ("head", "lids.R", "lids.L", "ear.R", "ear.L", "ear_in.R", "ear_in.L", "mouth", "mouth_in")      # what hollows darken
 OWN = ("head", "lids.R", "lids.L", "ear.R", "ear.L", "mouth")                                             # and what is its own handle
-SOLE = (0.030, 0.026, 0.023)
 WHITE = (0.78, 0.74, 0.68)
-MADE = {"skin": "skin", "eye": "eye", "lips": "lips", "rubber": "rubber", "sole": "rubber", **{k: s.made for k, s in STUFF.items()}}     # how a page lights a region; cloth if not said
+MADE = {"skin": "skin", "eye": "eye", "lips": "lips", **{k: s.made for k, s in STUFF.items()}}     # how a page lights a region
 
 
 def dress_of(spec: K.KeeperSpec, bare: bool = False) -> Wears:
-    return replace(BARE, brows=spec.wears.brows) if bare else spec.wears
+    """What is worn, or the same clothes under a bare head."""
+    return replace(spec.wears, **{k: getattr(BARE, k) for k in HEAD if k != "brows"}) if bare else spec.wears
 
 
-@lru_cache(maxsize=1)
-def _body() -> Form:
-    """Everything below the head, before anybody's proportions. Only the collar's last ring asks whose neck it is round."""
+@lru_cache(maxsize=64)
+def _body(clothes: tuple[str, ...]) -> tuple[Form, float]:
+    """Everything below the head in one set of clothes, before anybody's proportions. Only the collar's last ring asks whose
+    neck it is round, so with it comes how high that ends."""
     form = Form("body")
-    K._trunk(form, 1, head_of(Face()))
-    K._legs(form, 1)
-    for tag, side in ((".R", 1), (".L", -1)):
-        K._build_hand(form, tag, side, 0)
-        K._boot(form, tag, side, 1)
-    return form
+    suit = K._body(form, 0, head_of(Face()), replace(BARE, **dict(zip(CLOTHES, clothes))))
+    return form, suit.neck.end
+
+
+def _clothes(dress: Wears) -> tuple[str, ...]:
+    return tuple(getattr(dress, k) for k in CLOTHES)
 
 
 def _points(spec: K.KeeperSpec, dress: Wears) -> np.ndarray:
-    body, head, form = _body(), head_of(spec.face), Form("head")
+    (body, end), head, form = _body(_clothes(dress)), head_of(spec.face), Form("head")
     K._head(form, 0, head, dress)
     below = np.array(body.points)
-    ring = body.grids["collar"].ids[-1]
-    below[ring] = K.collar_end(head, 1)
+    below[body.grids["collar"].ids[-1]] = neck_end(head, 1, end)
     return spec.place(np.concatenate([below, np.array(form.points)]))
 
 
@@ -75,8 +77,8 @@ class Plan:
 @lru_cache(maxsize=256)
 def plan(dress: Wears) -> Plan:
     """Put together from pieces that are each worked out once, so that trying on a hat costs a hat."""
-    pieces = [_piece("body", "", False), _piece("head", str(K.first_row(dress)), False)]
-    pieces += [_piece(kind, getattr(dress, kind), dress.hat != "none") for kind in SHELF if SHELF[kind][getattr(dress, kind)].make]
+    pieces = [_piece("body", "-".join(_clothes(dress)), False), _piece("head", str(K.first_row(dress)), False)]
+    pieces += [_piece(kind, getattr(dress, kind), dress.hat != "none") for kind in HEAD if SHELF[kind][getattr(dress, kind)].make]
     regions = list(dict.fromkeys(r for p in pieces for r in p.regions))
     before = {name: np.concatenate([[0], np.cumsum(sizes)[:-1]]).astype(int) for name, sizes in
               (("points", [p.points for p in pieces]), ("corners", [len(p.vertex) for p in pieces]), ("groups", [p.smooth.max() + 1 for p in pieces]))}
@@ -86,11 +88,11 @@ def plan(dress: Wears) -> Plan:
                 [h for p in pieces for h in p.handles], joined("skinned", "points"), joined("lids", "points"))
 
 
-@lru_cache(maxsize=None)
+@lru_cache(maxsize=512)
 def _piece(kind: str, name: str, hatted: bool) -> Plan:
     """The mesh of one thing, on an ordinary head."""
     if kind == "body":
-        form = _body()
+        form = _body(tuple(name.split("-")))[0]
     else:
         form, head = Form(kind), head_of(Face())
         if kind == "head":
@@ -200,8 +202,7 @@ def sit(spec: K.KeeperSpec, dress: Wears) -> Sitter:
     lost = sum(much * np.clip(1 - head.field(at + far * normals[p.skinned]) / far, 0, 1) for far, much in ((0.005, 0.34), (0.012, 0.36), (0.024, 0.34)))
     light[p.skinned] = np.clip(1 - 0.85 * lost, 0.12, 1)
 
-    wears = {"knit": spec.sweater, "sleeve": spec.sweater, "collar": spec.sweater, "canvas": spec.trousers, "leg": spec.trousers, "rubber": spec.boots,
-             "sole": SOLE, "skin": spec.skin, "eye": WHITE, "lips": K.lip_colour(spec), **{k: s.colour(spec) for k, s in STUFF.items()}}
+    wears = {"skin": spec.skin, "eye": WHITE, "lips": K.lip_colour(spec), **{k: s.colour(spec) for k, s in STUFF.items()}}
     colour = np.array([wears[r] for r in p.regions])[p.region]
     skin = np.flatnonzero(p.region == p.regions.index("skin"))
     q = points[p.vertex[skin]]
@@ -210,6 +211,14 @@ def sit(spec: K.KeeperSpec, dress: Wears) -> Sitter:
         t = np.clip((1 - far) / (1 - core), 0, 1)
         colour[skin] += (much * t * t * (3 - 2 * t))[:, None] * (np.array(tint) - colour[skin])
     paint = np.concatenate([_seen(colour), np.round(255 * light[p.vertex])[:, None].astype(np.uint8)], axis=1)
+
+    striped = [k for k, r in enumerate(p.regions) if MADE[r] == "stripes"]
+    if striped:                                # no light is lost in a jersey, so what says how much is free to say which stripe
+        plain = _body(_clothes(dress))[0]
+        for c in np.flatnonzero(np.isin(p.region, striped)):
+            region, v = p.regions[p.region[c]], int(p.vertex[c])
+            along = plain.station[v] if plain.part_of[v] != "trunk" else 0.0             # a sleeve starts at the armhole
+            paint[c, 3] = round(255 * min(1.0, max(0.0, stripes(region, plain.points[v][2], along))))
 
     skeleton = K.keeper_skeleton(spec)
     bones, weights = _lid_weights()

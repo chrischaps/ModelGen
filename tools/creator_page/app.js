@@ -11,9 +11,10 @@ const SAY = {
   cheekbone_out: 'Cheekbones', cheek_full: 'Fullness', cheek_fold: 'Smile lines', mouth_out: 'Forward', mouth_height: 'Place', cupid_bow: 'Upper lip line', mouth_corners: 'Corners', overbite: 'Bite',
   jaw_drop: 'Corner', jaw_edge: 'Edge', chin_out: 'Chin forward', chin_cleft: 'Cleft', ear_out: 'Stand off', ear_point: 'Tip', neck_apple: 'Adam’s apple', brow_ridge: 'Ridge',
   head: 'Head size', legs: 'Leg length', girth: 'Girth', cap: 'Hat colour', hair: 'Hair colour', iris: 'Eyes', haircut: 'Hair', brows: 'Eyebrows', brow_thick: 'Thickness', brow_spacing: 'Gap',
+  over: 'Over it', bottom: 'Legs', shoes: 'Feet', sweater: 'Colour of the top', coat: 'Colour of what goes over it', trousers: 'Colour of the legs', boots: 'Colour of the shoes', limbs: 'Arms and legs',
 };
 const ALONE = { brow: 'brow', eyes: 'eye', nose: 'nose', cheeks: 'cheek', mouth: 'mouth', jaw: 'jaw', ears: 'ear', neck: 'neck' };
-const WORN_COLOURS = { hat: 'cap', haircut: 'hair', glasses: 'frames' };           // each shelf's colour sits under it
+const WORN_COLOURS = { hat: 'cap', haircut: 'hair', glasses: 'frames', top: 'sweater', over: 'coat', bottom: 'trousers', shoes: 'boots' };           // each shelf's colour sits under it
 const TOO_FAR = 'This face goes further than the skin can follow';
 
 let begin, stage, recipe, key = null, tab = 'nose', bare = false, plans = {}, reach = {}, touch = {}, controls = {}, rows = {}, pulling = null, nine = null;
@@ -73,12 +74,12 @@ const remembered = (k) => { try { return localStorage.getItem(k); } catch { retu
 function keep() {                    // one step of undo
   const now = JSON.stringify({ recipe, key });
   if (past[at] !== now) { past = past.slice(Math.max(0, at - 199), at + 1); past.push(now); at = past.length - 1; remember('creator', now); check(); }
-  marks(); if (tab === 'wears') tryOn().catch(trouble);
+  marks(); if (inShop(tab)) tryOn().catch(trouble);
 }
 function go(step) {
   if (!past[at + step] || pulling) return;
   at += step; ({ recipe, key } = JSON.parse(past[at])); remember('creator', past[at]);
-  tell(); fill(); shape(); check(); if (tab === 'wears') tryOn().catch(trouble);
+  tell(); fill(); shape(); check(); if (inShop(tab)) tryOn().catch(trouble);
 }
 function become(next, whose = null) { recipe = structuredClone(next); key = whose; tell(); fill(); shape(); keep(); }
 async function ease() { try { become((await ask('ease', { recipe })).recipe, key); } catch (e) { trouble(e); } }
@@ -108,7 +109,7 @@ async function seat(a) {
   const p = await plan(a.head.dress);
   if (stage.sitter?.plan !== p) { const old = stage.sitter, s = new Sitter(stage, p); s.give(a.points, a.paint, a.blink, a.head.spots, true); stage.sitter = s; old?.drop(); felt(p.dress).catch(trouble); }
   else stage.sitter.give(a.points, a.paint, a.blink, a.head.spots);
-  stage.iris = light(colour('iris'));
+  stage.iris = light(colour('iris')); stage.stripe = light(colour('sweater'));
 }
 
 let asking = false, wanted = false;
@@ -189,9 +190,10 @@ function colourRow(n) {
 function shelfRow(kind) {
   const all = make('div', { className: 'shelf' });
   for (const [name, say] of Object.entries(begin.shelf[kind])) {
-    const b = make('button', { onclick: () => { if (locked(kind)) return; wear(kind, name); } }, make('canvas', { width: 116, height: kind === 'brows' || kind === 'glasses' ? 76 : 116 }), make('span', { textContent: say }));
+    const b = make('button', { onclick: () => { if (locked(kind)) return; wear(kind, name); } }, make('canvas', { width: 116, height: kind === 'brows' || kind === 'glasses' ? 76 : begin.clothes.includes(kind) && kind !== 'shoes' ? 150 : 116 }), make('span', { textContent: say }));
     b.dataset.name = name; all.append(b);
   }
+  if (all.children.length === 6) all.classList.add('six');          // rather than one alone on a second row
   const row = make('div', { className: 'row worn' }, make('b', { textContent: label(kind) }), locker(kind), all);
   row.setAttribute('role', 'group'); row.setAttribute('aria-label', label(kind));
   rows[kind] = { row, all, show: () => { for (const b of all.children) { b.setAttribute('aria-pressed', b.dataset.name === worn(kind)); b.disabled = locked(kind) && b.dataset.name !== worn(kind); } } };
@@ -199,34 +201,38 @@ function shelfRow(kind) {
 }
 function wear(kind, name) {
   if (name === begin.wears[kind]) delete recipe.wears[kind]; else recipe.wears[kind] = name;
-  if (bare) { bare = false; $('bare').setAttribute('aria-pressed', false); }
+  if (bare && !begin.clothes.includes(kind)) { bare = false; $('bare').setAttribute('aria-pressed', false); }
   refresh(kind); shape(); keep();
 }
 /** Draw whoever it is in everything on the shelves, once they have stopped changing. */
+const inShop = (t) => t === 'wears' || t === 'clothes';
+const FIRST = { haircut: { hat: 'none' }, top: { over: 'none' }, bottom: { over: 'none' } };        // taken off, to see what is under it
 async function tryOn() {
-  const mine = tryOn.turn = (tryOn.turn || 0) + 1, still = () => mine === tryOn.turn && tab === 'wears' && !nine;
+  const from = tab;
+  const mine = tryOn.turn = (tryOn.turn || 0) + 1, still = () => mine === tryOn.turn && tab === from && !nine;
   const now = JSON.stringify({ ...recipe, name: '', locked: [] });
   if (now === tryOn.drawn) return;
   await new Promise((r) => setTimeout(r, 220));
-  const them = Object.keys(begin.shelf).flatMap((kind) => [...rows[kind]?.all.children || []].map((b) => ({ kind, small: b.firstChild, recipe: { ...recipe, wears: { ...recipe.wears, [kind]: b.dataset.name, ...(kind === 'haircut' ? { hat: 'none' } : {}) } } })));
+  const them = Object.keys(begin.shelf).flatMap((kind) => [...rows[kind]?.all.children || []].map((b) => ({ kind, small: b.firstChild, recipe: { ...recipe, wears: { ...recipe.wears, [kind]: b.dataset.name, ...FIRST[kind] } } })));
   for (let i = 0; i < them.length && still(); i += 8) {
     const some = them.slice(i, i + 8), a = await ask('seat', { recipes: some.map((t) => t.recipe) });
     for (const [k, t] of some.entries()) {
       const s = await seated(a, k, t.recipe);
-      queue.push(() => { const done = !still() || stage.portrait(s, t.small, t.kind === 'brows' || t.kind === 'glasses' ? { view: 'eyes', far: 1.25, yaw: 0.35 } : { view: t.kind === 'beard' ? 'face' : 'wears', far: t.kind === 'hat' ? 0.84 : 0.78, yaw: t.kind === 'haircut' ? 1.0 : 0.6 }); if (done) s.drop(); return done; });
+      queue.push(() => { const done = !still() || stage.portrait(s, t.small, t.kind === 'brows' || t.kind === 'glasses' ? { view: 'eyes', far: 1.25, yaw: 0.35 } : begin.clothes.includes(t.kind) ? { view: t.kind, yaw: t.kind === 'shoes' ? 0.7 : 0.35 } : { view: t.kind === 'beard' ? 'face' : 'wears', far: t.kind === 'hat' ? 0.84 : 0.78, yaw: t.kind === 'haircut' ? 1.0 : 0.6 }); if (done) s.drop(); return done; });
     }
   }
   if (still()) tryOn.drawn = now;
 }
+const tint = (s, r) => { s.iris = light(r.colours.iris ?? begin.colours.iris); s.stripe = light(r.colours.sweater ?? begin.colours.sweater); };
 async function seated(a, k, r) {
   const s = new Sitter(stage, await plan(a.head.dress[k]));
-  s.give(a['points' + k], a['paint' + k], a['blink' + k], a.head.spots[k], true); s.iris = light(r.colours.iris ?? begin.colours.iris);
+  s.give(a['points' + k], a['paint' + k], a['blink' + k], a.head.spots[k], true); tint(s, r);
   return s;
 }
 
-const inWears = () => Object.keys(begin.shelf).flatMap((kind) => (WORN_COLOURS[kind] ? [kind, WORN_COLOURS[kind]] : [kind]));
-const inTab = (t) => (t === 'body' ? begin.body.map((c) => c.name) : t === 'wears' ? inWears() : t === 'colours' ? Object.keys(begin.colours).filter((n) => !Object.values(WORN_COLOURS).includes(n)) : begin.controls.filter((c) => c.group === t).map((c) => c.name));
-const tabs = () => [...begin.groups, 'wears', 'body', 'colours'];
+const inWears = (clothes) => Object.keys(begin.shelf).filter((kind) => begin.clothes.includes(kind) === clothes).flatMap((kind) => (WORN_COLOURS[kind] ? [kind, WORN_COLOURS[kind]] : [kind]));
+const inTab = (t) => (t === 'body' ? begin.body.map((c) => c.name) : inShop(t) ? inWears(t === 'clothes') : t === 'colours' ? Object.keys(begin.colours).filter((n) => !Object.values(WORN_COLOURS).includes(n)) : begin.controls.filter((c) => c.group === t).map((c) => c.name));
+const tabs = () => [...begin.groups, 'wears', 'clothes', 'body', 'colours'];
 function open(t, look = true) {
   tab = t; glow(null);
   for (const n of Object.keys(rows)) if (!begin.broad.includes(n)) delete rows[n];
@@ -234,8 +240,8 @@ function open(t, look = true) {
   $('fine').replaceChildren(...inTab(t).map((n) => (n in begin.shelf ? shelfRow(n) : n in begin.colours ? colourRow(n) : slider(n))), all);
   inTab(t).forEach(refresh); $('fine').setAttribute('aria-labelledby', 'tab-' + t); $('fine').scrollTop = 0;
   for (const b of $('tabs').children) { const on = b.dataset.tab === t; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; }
-  if (look && !nine) { stage.view(t === 'body' || (t === 'colours' && stage.eye.view === 'figure') ? 'figure' : t); if (t === 'ears') stage.turnTo(1.15); facing(); }
-  tryOn.drawn = null; if (t === 'wears') tryOn().catch(trouble);
+  if (look && !nine) { stage.view(t === 'body' || t === 'clothes' || (t === 'colours' && stage.eye.view === 'figure') ? 'figure' : t); if (t === 'ears') stage.turnTo(1.15); facing(); }
+  tryOn.drawn = null; if (inShop(t)) tryOn().catch(trouble);
   marks();
 }
 function marks() {
@@ -349,7 +355,7 @@ async function family() {
   try {
     const a = await ask('like', { recipe, bare, wild: +$('wild').value, seed: seed() }), p = await plan(a.head.dress);
     if (nine !== mine) return;
-    a.head.recipes.forEach((r, i) => { const s = mine.people[i] ||= new Sitter(stage, p); s.give(a['points' + i], a['paint' + i], a['blink' + i], a.head.spots[i]); s.iris = light(r.colours.iris ?? begin.colours.iris); });
+    a.head.recipes.forEach((r, i) => { const s = mine.people[i] ||= new Sitter(stage, p); s.give(a['points' + i], a['paint' + i], a['blink' + i], a.head.spots[i]); tint(s, r); });
     mine.recipes = a.head.recipes; stage.nine = mine.people;
   } catch (e) { leave(); trouble(e); } finally { $('family').removeAttribute('aria-busy'); }
 }

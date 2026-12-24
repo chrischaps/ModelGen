@@ -15,9 +15,9 @@ const F = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2DShadow;
 in vec3 at; in vec3 n; in vec4 colour; in vec4 inLight; in float lift; flat in int part;
 uniform sampler2DShadow dark;
-uniform vec3 eye, keyWay, keyLight, fillWay, fillLight, rimWay, rimLight, sky, ground, accent, iris;
+uniform vec3 eye, keyWay, keyLight, fillWay, fillLight, rimWay, rimLight, sky, ground, accent, iris, stripe;
 uniform vec3 balls[2]; uniform vec3 gaze; uniform float ball, clay, soft;
-uniform int kind[24];              // what each region is made of: 0 cloth, 1 skin, 2 eye, 3 hair, 4 rubber, 5 lips, 6 metal and polish, 7 curls
+uniform int kind[24];              // what each region is made of: 0 cloth, 1 skin, 2 eye, 3 hair, 4 rubber, 5 lips, 6 metal and polish, 7 curls, 8 stripes
 out vec4 seenAs;
 vec3 light(vec3 c) { return pow(c, vec3(2.2)); }
 float hash(vec2 p) { return fract(sin(dot(p, vec2(41.7, 289.3))) * 43758.5); }
@@ -51,6 +51,11 @@ void main() {
     vec3 c = (balls[0] + balls[1]) * 0.5 - vec3(0.0, 5.0 * ball, 0.0), d = (at - c) / ball;
     float turn = atan(d.x, d.y), fine = strand(turn * 34.0, d.z * 0.7), broad = strand(turn * 9.0 + 3.0, d.z * 0.4 + 7.0);
     base *= 0.62 + 0.44 * fine + 0.32 * broad;
+  }
+  if (made == 8) {                 // a jersey: how open it is says which stripe this is, in twentieths (modelgen.parts.stuff.stripes)
+    float which = open * 20.0, wave = 0.5 - 0.5 * cos(which * 6.2831853), soft_ = 0.06 + 1.5 * fwidth(which);
+    if (clay < 0.5) base = mix(base, stripe, smoothstep(0.62 - soft_, 0.62 + soft_, wave) * step(1.75, which) * step(which, 16.0));
+    open = 1.0; gloss = 0.0;
   }
   if (made == 7 && clay < 0.5) {   // coils: how near the middle of the nearest one
     vec3 p = at / ball * 1.7, i = floor(p); float near = 1.0;
@@ -124,7 +129,10 @@ const LIGHTS = {
   day: { key: [-0.75, 0.80, 0.95], keyLight: [1.02, 0.95, 0.85], fill: [0.9, 0.6, 0.1], fillLight: [0.13, 0.16, 0.20], rim: [0.55, -0.85, 0.5], rimLight: [0.9, 1.0, 1.1], sky: [0.20, 0.24, 0.29], ground: [0.13, 0.11, 0.09], floor: 0.34 },
   dusk: { key: [-0.80, 0.85, 0.12], keyLight: [1.15, 0.66, 0.31], fill: [0.9, 0.3, 0.5], fillLight: [0.04, 0.07, 0.14], rim: [0.6, -0.8, 0.6], rimLight: [0.5, 0.8, 1.5], sky: [0.05, 0.075, 0.14], ground: [0.07, 0.045, 0.03], floor: 0.55 },
 };
-const MADE = { cloth: 0, skin: 1, eye: 2, hair: 3, rubber: 4, lips: 5, metal: 6, curls: 7 };
+const MADE = { cloth: 0, skin: 1, eye: 2, hair: 3, rubber: 4, lips: 5, metal: 6, curls: 7, stripes: 8 };
+
+// For a picture of what somebody has on: how high to look and from how far, as shares of the way up to the chin.
+const CLOTHES = { top: [0.71, 1.62], over: [0.62, 2.10], bottom: [0.36, 1.85], shoes: [0.12, 0.86] };
 
 /** The mesh plan everybody in one dress shares. */
 export class Plan {
@@ -264,7 +272,7 @@ export class Stage {
     this.eye = { yaw: 0.42, pitch: 0.05, far: 1, view: 'face', aim: null, back: null };
     this.want = { yaw: 0.42, pitch: 0.05, far: 1 };
     this.gaze = [0, 1, 0]; this.looking = null; this.calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    this.light = 'day'; this.clay = false; this.accent = [0.95, 0.55, 0.08]; this.iris = [0.08, 0.2, 0.26];
+    this.light = 'day'; this.clay = false; this.accent = [0.95, 0.55, 0.08]; this.iris = [0.08, 0.2, 0.26]; this.stripe = [0.05, 0.08, 0.12];
     this.nextBlink = performance.now() + 1800; this.last = performance.now(); this.left = 0;
     this.hot = 0; this.glowing = 0; this.quick = 11;
   }
@@ -286,6 +294,7 @@ export class Stage {
   aim(sitter, view = this.eye.view) {
     const s = sitter.spots;
     if (view === 'figure') return { at: [0, 0.02, s.top[2] * 0.49], back: s.top[2] * 2.72 };
+    if (CLOTHES[view]) { const c = s.chin[2], [mid, back] = CLOTHES[view]; return { at: [0, 0.03 * c, mid * c], back: back * c }; }
     const v = VIEWS[view] || VIEWS.face, k = s.ball / 0.0204, a = s[v.from];
     return { at: [v.mid ? 0 : a[0], a[1] + v.off[1] * k, a[2] + v.off[2] * k], back: v.far * k * 1.72 };
   }
@@ -305,9 +314,10 @@ export class Stage {
   /** Where the pointer is on the sheet of glass through `at` that faces the camera. */
   onGlass(x, y, at) { const { from, way } = this.ray(x, y); return add(from, mul(way, dot(sub(at, from), this.cam.f) / dot(way, this.cam.f))); }
 
-  draw(sitter, cam, rect, { floor = false } = {}) {
+  draw(sitter, cam, rect, { floor = false, body = false } = {}) {
     const gl = this.gl, L = LIGHTS[this.light], s = sitter.spots, whole = this.eye.view === 'figure' && floor;
-    const middle = whole ? [0, 0, s.top[2] / 2] : add(s.between, [0, 0, -0.03]), reach = whole ? s.top[2] * 0.62 : 0.20 * s.ball / 0.0204 + 0.06;
+    const all = whole || body;
+    const middle = all ? [0, 0, s.top[2] / 2] : add(s.between, [0, 0, -0.03]), reach = all ? s.top[2] * 0.62 : 0.20 * s.ball / 0.0204 + 0.06;
     const way = unit(L.key), lit = times(box(reach, 0.1, 6), lookAt(add(middle, mul(way, 3)), middle).m);
     gl.bindVertexArray(sitter.vao);
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.frame); gl.viewport(0, 0, 2048, 2048); gl.disable(gl.SCISSOR_TEST); gl.clear(gl.DEPTH_BUFFER_BIT);
@@ -323,8 +333,8 @@ export class Stage {
     const { p, at } = this.main; gl.useProgram(p);
     gl.uniformMatrix4fv(at.seen, false, cam.seen); gl.uniformMatrix4fv(at.lit, false, lit);
     gl.bindTexture(gl.TEXTURE_2D, this.map); gl.uniform1i(at.dark, 0);
-    for (const [k, v] of Object.entries({ eye: cam.from, keyWay: way, keyLight: L.keyLight, fillWay: unit(L.fill), fillLight: L.fillLight, rimWay: unit(L.rim), rimLight: L.rimLight, sky: L.sky, ground: L.ground, accent: this.accent, iris: sitter.iris || this.iris, gaze: sitter.gaze || this.gaze })) gl.uniform3fv(at[k], v);
-    gl.uniform3fv(at.balls, [...s['eye.R'], ...s['eye.L']]); gl.uniform1f(at.ball, s.ball); gl.uniform1f(at.clay, this.clay ? 1 : 0); gl.uniform1f(at.soft, whole ? 0.004 : 0.010);
+    for (const [k, v] of Object.entries({ eye: cam.from, keyWay: way, keyLight: L.keyLight, fillWay: unit(L.fill), fillLight: L.fillLight, rimWay: unit(L.rim), rimLight: L.rimLight, sky: L.sky, ground: L.ground, accent: this.accent, iris: sitter.iris || this.iris, stripe: sitter.stripe || this.stripe, gaze: sitter.gaze || this.gaze })) gl.uniform3fv(at[k], v);
+    gl.uniform3fv(at.balls, [...s['eye.R'], ...s['eye.L']]); gl.uniform1f(at.ball, s.ball); gl.uniform1f(at.clay, this.clay ? 1 : 0); gl.uniform1f(at.soft, all ? 0.004 : 0.010);
     gl.uniform1iv(at.kind, sitter.plan.kinds);
     gl.drawElements(gl.TRIANGLES, sitter.plan.triangles.length, gl.UNSIGNED_INT, 0);
     gl.bindVertexArray(null);
@@ -384,7 +394,7 @@ export class Stage {
     sitter.gaze = [0, 1, 0]; sitter.step(1, 0);
     gl.disable(gl.SCISSOR_TEST); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     const clay = this.clay; this.clay = false;
-    this.draw(sitter, this.camera(sitter, w / h, { yaw, pitch: 0.04, far }, this.aim(sitter, view)), [0, c.height - h, w, h]);
+    this.draw(sitter, this.camera(sitter, w / h, { yaw, pitch: 0.04, far }, this.aim(sitter, view)), [0, c.height - h, w, h], { body: view in CLOTHES });
     this.clay = clay;
     const g = small.getContext('2d'); g.clearRect(0, 0, w, h); g.drawImage(c, 0, 0, w, h, 0, 0, w, h);
     return true;

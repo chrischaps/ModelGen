@@ -58,7 +58,7 @@ def main() -> None:
     p.add_argument("--only", help="with --cast: these people, comma separated")
     p.add_argument("--sweep", help="controls, comma separated")
     p.add_argument("--wears", default="", help="what they have on, as hat=flat,haircut=bob; nothing if not said")
-    p.add_argument("--shelf", help="everything on one shelf: hat, haircut, beard, brows or glasses")
+    p.add_argument("--shelf", choices=("hat", "haircut", "beard", "brows", "glasses"), help="everything on one shelf: hat, haircut, beard, brows or glasses")
     p.add_argument("--random", type=int, default=0)
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--views", default="", help="any of front,three,side,back")

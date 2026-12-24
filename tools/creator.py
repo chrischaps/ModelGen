@@ -38,7 +38,7 @@ import numpy as np  # noqa: E402
 from modelgen import cast  # noqa: E402
 from modelgen.face import BROAD, CONTROLS, GROUPS  # noqa: E402
 from modelgen.generators.keeper import BODY, KeeperSpec  # noqa: E402
-from modelgen.parts import SHELF, Wears, dressed_as, key_of, wears_of  # noqa: E402
+from modelgen.parts import CLOTHES, SHELF, Wears, dressed_as, key_of, wears_of  # noqa: E402
 from modelgen.recipe import COLOURS, PLAIN, Recipe, RecipeError, hexed  # noqa: E402
 from modelgen.sculpt import Grips, eased, faults, like, pull  # noqa: E402
 from modelgen.sitting import MADE, Sitter, dress_of, plan, sit, where  # noqa: E402
@@ -46,7 +46,7 @@ from modelgen.sitting import MADE, Sitter, dress_of, plan, sit, where  # noqa: E
 PAGE = Path(__file__).resolve().parent / "creator_page"
 FILES = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/stage.js": ("stage.js", "text/javascript"),
          "/style.css": ("style.css", "text/css")}
-SWATCHES = {"skin": cast.SKINS, "hair": cast.HAIRS + cast.GREYS, "iris": cast.IRISES, "cap": cast.KNITS, "sweater": cast.KNITS,
+SWATCHES = {"skin": cast.SKINS, "hair": cast.HAIRS + cast.GREYS, "iris": cast.IRISES, "cap": cast.KNITS, "sweater": cast.KNITS, "coat": cast.COATS,
             "trousers": cast.CLOTHS, "boots": cast.RUBBERS, "frames": cast.FRAMES}
 BIGGEST = 1 << 20          # bytes a page may send: a recipe is under two thousand
 
@@ -219,7 +219,8 @@ class Studio:
     def start(self, _=None) -> dict:
         control = lambda c: {"name": c.name, "group": c.group, "less": c.less, "more": c.more, "low": c.low, "high": c.high, "rest": round(c.rest, 4)}      # noqa: E731
         return {"controls": [control(c) for c in CONTROLS.values()], "body": [control(c) for c in BODY.values()], "broad": BROAD, "groups": [g for g in GROUPS if g != "person"],
-                "shelf": {kind: {name: style.say for name, style in shelf.items()} for kind, shelf in SHELF.items()}, "wears": {k: getattr(PLAIN.wears, k) for k in SHELF}, "colours": {c: hexed(getattr(PLAIN, c)) for c in COLOURS}, "swatches": SWATCHES, "first": Recipe("", KeeperSpec()).plain(),
+                "shelf": {kind: {name: style.say for name, style in shelf.items()} for kind, shelf in SHELF.items()}, "clothes": CLOTHES, "wears": {k: getattr(PLAIN.wears, k) for k in SHELF},
+                "colours": {c: hexed(getattr(PLAIN, c)) for c in COLOURS}, "swatches": SWATCHES, "first": Recipe("", KeeperSpec()).plain(),
                 "can_build": bool(blender())}
 
     def plan(self, asked: dict) -> bytes:

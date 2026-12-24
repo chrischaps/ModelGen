@@ -2,6 +2,8 @@
 
 import random
 import unittest
+from dataclasses import replace
+from itertools import combinations, product
 
 import numpy as np
 
@@ -9,7 +11,7 @@ from modelgen.cast import CAST
 from modelgen.face import CONTROLS, Face
 from modelgen.generators import keeper as K
 from modelgen.generators.keeper import BODY, KeeperSpec
-from modelgen.parts import BARE, Wears
+from modelgen.parts import BARE, CLOTHES, SHELF, Wears
 from modelgen.sculpt import Grips, eased, faults, like, pull
 from modelgen.sitting import dress_of, plan, sit, where
 
@@ -128,9 +130,17 @@ class SittingTests(unittest.TestCase):
         self.assertEqual(K.flushes(KeeperSpec())[0][0], K.RED)
 
     def test_every_body_the_sliders_reach_is_sound(self):
-        for ends in range(2 ** len(BODY)):
-            spec = KeeperSpec(face=CAST["boxer"], **{n: (c.high if ends >> k & 1 else c.low) for k, (n, c) in enumerate(BODY.items())})
-            self.assertEqual(K.keeper_form(spec).problems(), [], ends)
+        """Any three of them at any of their ends together, each time in other clothes: 64 bodies do for that, where all 512 took minutes."""
+        outfits = list(product(*(SHELF[k] for k in CLOTHES)))
+        seen = set()
+        for run in range(64):
+            a, b, c, d, e, f = (run >> k & 1 for k in range(6))
+            ends = dict(zip(BODY, (a, b, c, d, e, f, a ^ b ^ c, c ^ d ^ e, a ^ d ^ f), strict=True))
+            seen |= {tuple((n, ends[n]) for n in three) for three in combinations(BODY, 3)}
+            wears = replace(Wears(), **dict(zip(CLOTHES, outfits[run * 37 % len(outfits)])))
+            spec = KeeperSpec(face=CAST["boxer"], wears=wears, **{n: (BODY[n].high if up else BODY[n].low) for n, up in ends.items()})
+            self.assertEqual(K.keeper_form(spec).problems(), [], (ends, wears))
+        self.assertEqual(len(seen), 8 * len(list(combinations(BODY, 3))))
 
 
 if __name__ == "__main__":
