@@ -2,6 +2,11 @@
 output/
 *.blend1
 
+# Other people's work, kept beside the code and never in it: comparison references for the
+# opsroom chair, and the imported character scripts/rig_whisperwing.py works on
+/reference/
+/whisperwing.glb
+
 # Python
 __pycache__/
 *.pyc

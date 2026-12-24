@@ -46,6 +46,9 @@ python tools\flint_lab.py keeper --light dusk --clip RaiseLight --at 2.3 --with 
 .\tools\run_blender.ps1 tests\run_tests.py                    # tests run inside Blender
 ```
 
+Two scripts need files that aren't in the repo because they aren't ours to share:
+`compare_chair_reference.py` (pass `--stl`) and `rig_whisperwing.py` (pass `--glb`).
+
 ## Layout
 ```
 modelgen/            package (importable from inside Blender)
