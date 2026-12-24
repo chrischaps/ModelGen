@@ -10,9 +10,10 @@ const SAY = {
   rugged: 'Ruggedness', softness: 'Softness', cartoon: 'Style', uneven: 'Unevenness', eye_open: 'Opening', eye_round: 'Shape', lid_heavy: 'Upper lid', eye_bags: 'Bags', nose_out: 'Projection', nose_hump: 'Line',
   cheekbone_out: 'Cheekbones', cheek_full: 'Fullness', cheek_fold: 'Smile lines', mouth_out: 'Forward', mouth_height: 'Place', cupid_bow: 'Upper lip line', mouth_corners: 'Corners', overbite: 'Bite',
   jaw_drop: 'Corner', jaw_edge: 'Edge', chin_out: 'Chin forward', chin_cleft: 'Cleft', ear_out: 'Stand off', ear_point: 'Tip', neck_apple: 'Adam’s apple', brow_ridge: 'Ridge',
-  head: 'Head size', legs: 'Leg length', girth: 'Girth', cap: 'Hat', iris: 'Eyes', brow_thick: 'Thickness', brow_spacing: 'Gap',
+  head: 'Head size', legs: 'Leg length', girth: 'Girth', cap: 'Hat colour', hair: 'Hair colour', iris: 'Eyes', haircut: 'Hair', brows: 'Eyebrows', brow_thick: 'Thickness', brow_spacing: 'Gap',
 };
 const ALONE = { brow: 'brow', eyes: 'eye', nose: 'nose', cheeks: 'cheek', mouth: 'mouth', jaw: 'jaw', ears: 'ear', neck: 'neck' };
+const WORN_COLOURS = { hat: 'cap', haircut: 'hair', glasses: 'frames' };           // each shelf's colour sits under it
 const TOO_FAR = 'This face goes further than the skin can follow';
 
 let begin, stage, recipe, key = null, tab = 'nose', bare = false, plans = {}, reach = {}, touch = {}, controls = {}, rows = {}, pulling = null, nine = null;
@@ -60,8 +61,8 @@ const trouble = (e) => { if (e instanceof No) tell(e.message, [['OK', () => {}]]
 const table = (n) => (controls[n] && controls[n].group !== 'body' ? 'face' : 'body');
 const value = (n) => recipe[table(n)][n] ?? controls[n].rest;
 const colour = (n) => recipe.colours[n] ?? begin.colours[n];
-const beard = (r = recipe) => r.body.beard ?? begin.beard;
-const dressOf = () => (bare ? 'bare' : beard() ? 'worn' : 'shaven');
+const worn = (kind) => recipe.wears[kind] ?? begin.wears[kind];
+const dress = () => stage.sitter?.plan.dress;                 // the combination on the stage: whoever shares it shares a mesh
 const locked = (n) => recipe.locked.includes(n);
 function put(n, v) { const c = controls[n], t = recipe[table(n)]; if (Math.abs(v - c.rest) < 1e-6) delete t[n]; else t[n] = Math.round(v * 1e4) / 1e4; }
 const light = (hex) => [1, 3, 5].map((k) => (parseInt(hex.slice(k, k + 2), 16) / 255) ** 2.2);
@@ -72,12 +73,12 @@ const remembered = (k) => { try { return localStorage.getItem(k); } catch { retu
 function keep() {                    // one step of undo
   const now = JSON.stringify({ recipe, key });
   if (past[at] !== now) { past = past.slice(Math.max(0, at - 199), at + 1); past.push(now); at = past.length - 1; remember('creator', now); check(); }
-  marks();
+  marks(); if (tab === 'wears') tryOn().catch(trouble);
 }
 function go(step) {
   if (!past[at + step] || pulling) return;
   at += step; ({ recipe, key } = JSON.parse(past[at])); remember('creator', past[at]);
-  tell(); fill(); shape(); check();
+  tell(); fill(); shape(); check(); if (tab === 'wears') tryOn().catch(trouble);
 }
 function become(next, whose = null) { recipe = structuredClone(next); key = whose; tell(); fill(); shape(); keep(); }
 async function ease() { try { become((await ask('ease', { recipe })).recipe, key); } catch (e) { trouble(e); } }
@@ -95,7 +96,7 @@ async function check() {
 
 // --- the shape ------------------------------------------------------------------------------------------
 
-function plan(dress) { return plans[dress] ||= ask('plan', { dress }).then((a) => new Plan({ dress, regions: a.head.regions, points: a.head.points, groups: a.head.groups }, a)); }
+function plan(dress) { return plans[dress] ||= ask('plan', { dress }).then((a) => new Plan({ dress, made: a.head.made, points: a.head.points, groups: a.head.groups }, a)); }
 function felt(dress) {
   return reach[dress] ||= ask('reach', { dress }).then((a) => {
     const n = a.felt.length / a.head.names.length;
@@ -103,9 +104,9 @@ function felt(dress) {
   });
 }
 
-async function seat(a, dress) {
-  const p = await plan(dress);
-  if (stage.sitter?.plan !== p) { const old = stage.sitter, s = new Sitter(stage, p); s.give(a.points, a.paint, a.blink, a.head.spots, true); stage.sitter = s; old?.drop(); }
+async function seat(a) {
+  const p = await plan(a.head.dress);
+  if (stage.sitter?.plan !== p) { const old = stage.sitter, s = new Sitter(stage, p); s.give(a.points, a.paint, a.blink, a.head.spots, true); stage.sitter = s; old?.drop(); felt(p.dress).catch(trouble); }
   else stage.sitter.give(a.points, a.paint, a.blink, a.head.spots);
   stage.iris = light(colour('iris'));
 }
@@ -117,8 +118,8 @@ async function shape() {
   try {
     while (wanted) {
       wanted = false;
-      const dress = dressOf(), a = await ask('shape', { recipe, bare });
-      if (!pulling?.moved && dress === dressOf()) await seat(a, dress);
+      const a = await ask('shape', { recipe, bare });
+      if (!pulling?.moved) await seat(a);
     }
   } catch (e) { trouble(e); } finally { asking = false; }
 }
@@ -162,7 +163,7 @@ function slider(n) {
 /** Light up the part of the face a control reaches. */
 async function glow(n) {
   glow.want = n;
-  try { const f = n && await felt(dressOf()); if (glow.want === n) stage.sitter?.light(f ? f[n].f : null, 0.75); } catch (e) { if (e instanceof No) trouble(e); }
+  try { const f = n && await felt(dress()); if (glow.want === n) stage.sitter?.light(f ? f[n].f : null, 0.75); } catch (e) { if (e instanceof No) trouble(e); }
 }
 function refresh(n) {
   const r = rows[n]; if (!r) return;
@@ -184,30 +185,63 @@ function colourRow(n) {
   rows[n] = { row, show: () => { input.value = colour(n); input.disabled = locked(n); for (const b of some.children) b.setAttribute('aria-pressed', b.dataset.hex === colour(n)); } };
   return row;
 }
-function beardRow() {
-  const box = make('input', { type: 'checkbox', id: 's-beard' });
-  box.onchange = () => { if (box.checked === begin.beard) delete recipe.body.beard; else recipe.body.beard = box.checked; shape(); keep(); };
-  const row = make('div', { className: 'row tick' }, box, make('label', { htmlFor: 's-beard', textContent: 'Beard' }), locker('beard'));
-  rows.beard = { row, show: () => { box.checked = beard(); box.disabled = locked('beard'); } };
+/** One shelf: this person in each thing on it. The pictures come from tryOn. */
+function shelfRow(kind) {
+  const all = make('div', { className: 'shelf' });
+  for (const [name, say] of Object.entries(begin.shelf[kind])) {
+    const b = make('button', { onclick: () => { if (locked(kind)) return; wear(kind, name); } }, make('canvas', { width: 116, height: kind === 'brows' || kind === 'glasses' ? 76 : 116 }), make('span', { textContent: say }));
+    b.dataset.name = name; all.append(b);
+  }
+  const row = make('div', { className: 'row worn' }, make('b', { textContent: label(kind) }), locker(kind), all);
+  row.setAttribute('role', 'group'); row.setAttribute('aria-label', label(kind));
+  rows[kind] = { row, all, show: () => { for (const b of all.children) { b.setAttribute('aria-pressed', b.dataset.name === worn(kind)); b.disabled = locked(kind) && b.dataset.name !== worn(kind); } } };
   return row;
 }
+function wear(kind, name) {
+  if (name === begin.wears[kind]) delete recipe.wears[kind]; else recipe.wears[kind] = name;
+  if (bare) { bare = false; $('bare').setAttribute('aria-pressed', false); }
+  refresh(kind); shape(); keep();
+}
+/** Draw whoever it is in everything on the shelves, once they have stopped changing. */
+async function tryOn() {
+  const mine = tryOn.turn = (tryOn.turn || 0) + 1, still = () => mine === tryOn.turn && tab === 'wears' && !nine;
+  const now = JSON.stringify({ ...recipe, name: '', locked: [] });
+  if (now === tryOn.drawn) return;
+  await new Promise((r) => setTimeout(r, 220));
+  const them = Object.keys(begin.shelf).flatMap((kind) => [...rows[kind]?.all.children || []].map((b) => ({ kind, small: b.firstChild, recipe: { ...recipe, wears: { ...recipe.wears, [kind]: b.dataset.name, ...(kind === 'haircut' ? { hat: 'none' } : {}) } } })));
+  for (let i = 0; i < them.length && still(); i += 8) {
+    const some = them.slice(i, i + 8), a = await ask('seat', { recipes: some.map((t) => t.recipe) });
+    for (const [k, t] of some.entries()) {
+      const s = await seated(a, k, t.recipe);
+      queue.push(() => { const done = !still() || stage.portrait(s, t.small, t.kind === 'brows' || t.kind === 'glasses' ? { view: 'eyes', far: 1.25, yaw: 0.35 } : { view: t.kind === 'beard' ? 'face' : 'wears', far: t.kind === 'hat' ? 0.84 : 0.78, yaw: t.kind === 'haircut' ? 1.0 : 0.6 }); if (done) s.drop(); return done; });
+    }
+  }
+  if (still()) tryOn.drawn = now;
+}
+async function seated(a, k, r) {
+  const s = new Sitter(stage, await plan(a.head.dress[k]));
+  s.give(a['points' + k], a['paint' + k], a['blink' + k], a.head.spots[k], true); s.iris = light(r.colours.iris ?? begin.colours.iris);
+  return s;
+}
 
-const inTab = (t) => (t === 'body' ? [...begin.body.map((c) => c.name), 'beard'] : t === 'colours' ? Object.keys(begin.colours) : begin.controls.filter((c) => c.group === t).map((c) => c.name));
-const tabs = () => [...begin.groups, 'body', 'colours'];
+const inWears = () => Object.keys(begin.shelf).flatMap((kind) => (WORN_COLOURS[kind] ? [kind, WORN_COLOURS[kind]] : [kind]));
+const inTab = (t) => (t === 'body' ? begin.body.map((c) => c.name) : t === 'wears' ? inWears() : t === 'colours' ? Object.keys(begin.colours).filter((n) => !Object.values(WORN_COLOURS).includes(n)) : begin.controls.filter((c) => c.group === t).map((c) => c.name));
+const tabs = () => [...begin.groups, 'wears', 'body', 'colours'];
 function open(t, look = true) {
   tab = t; glow(null);
   for (const n of Object.keys(rows)) if (!begin.broad.includes(n)) delete rows[n];
   const all = make('button', { className: 'all', onclick: () => { const mine = inTab(t), shut = mine.every(locked); recipe.locked = shut ? recipe.locked.filter((n) => !mine.includes(n)) : [...new Set([...recipe.locked, ...mine])]; mine.forEach(refresh); keep(); } });
-  $('fine').replaceChildren(...inTab(t).map((n) => (n === 'beard' ? beardRow() : t === 'colours' ? colourRow(n) : slider(n))), all);
+  $('fine').replaceChildren(...inTab(t).map((n) => (n in begin.shelf ? shelfRow(n) : n in begin.colours ? colourRow(n) : slider(n))), all);
   inTab(t).forEach(refresh); $('fine').setAttribute('aria-labelledby', 'tab-' + t); $('fine').scrollTop = 0;
   for (const b of $('tabs').children) { const on = b.dataset.tab === t; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; }
   if (look && !nine) { stage.view(t === 'body' || (t === 'colours' && stage.eye.view === 'figure') ? 'figure' : t); if (t === 'ears') stage.turnTo(1.15); facing(); }
+  tryOn.drawn = null; if (t === 'wears') tryOn().catch(trouble);
   marks();
 }
 function marks() {
   for (const b of $('tabs').children) {
     const mine = inTab(b.dataset.tab);
-    b.classList.toggle('moved', mine.some((n) => n in recipe.face || n in recipe.body || n in recipe.colours)); b.classList.toggle('shut', mine.every(locked));
+    b.classList.toggle('moved', mine.some((n) => n in recipe.face || n in recipe.body || n in recipe.wears || n in recipe.colours)); b.classList.toggle('shut', mine.every(locked));
   }
   const all = $('fine').querySelector('.all'); if (all) all.textContent = inTab(tab).every(locked) ? 'Unlock all of these' : 'Lock all of these';
   $('undo').disabled = at <= 0; $('redo').disabled = at >= past.length - 1;
@@ -223,7 +257,7 @@ function fill() { $('name').value = recipe.name; Object.keys(rows).forEach(refre
 /** The control a point of the face belongs to most: how much it is felt there, against how far it is felt elsewhere. */
 function belongs(point) {
   let best = null, most = 0.12;
-  for (const [n, { f, own }] of Object.entries(touch[dressOf()] || {})) if (controls[n].group !== 'askew' && f[point] / 255 * own > most) { most = f[point] / 255 * own; best = n; }
+  for (const [n, { f, own }] of Object.entries(touch[dress()] || {})) if (controls[n].group !== 'askew' && f[point] / 255 * own > most) { most = f[point] / 255 * own; best = n; }
   return best;
 }
 async function haul() {               // one request at a time, always for where the hand is now
@@ -236,7 +270,7 @@ async function haul() {               // one request at a time, always for where
       if (!moved.length) { tell('Everything that moves this is locked.', [], 4); break; }
       const still = JSON.stringify(a.head.recipe.face) === JSON.stringify(recipe.face);
       recipe = { ...a.head.recipe, name: recipe.name };
-      await seat(a, dressOf());
+      await seat(a);
       if (!p.shown) { p.shown = true; const g = controls[moved[0]].group; if (g !== tab) open(g, false); }
       for (const n of moved) { refresh(n); rows[n]?.row.classList.add('pulled'); }
       $('holding').hidden = last; $('holding').textContent = called(moved);
@@ -313,7 +347,7 @@ async function family() {
   tell(); $('family').hidden = false; $('looks').hidden = $('people').hidden = $('hint').hidden = true; $('family').setAttribute('aria-busy', 'true');
   const mine = nine ||= { people: [], recipes: [] }; $('panel').inert = true; document.querySelector('header').hidden = true; size();
   try {
-    const a = await ask('like', { recipe, bare, wild: +$('wild').value, seed: seed() }), p = await plan(dressOf());
+    const a = await ask('like', { recipe, bare, wild: +$('wild').value, seed: seed() }), p = await plan(a.head.dress);
     if (nine !== mine) return;
     a.head.recipes.forEach((r, i) => { const s = mine.people[i] ||= new Sitter(stage, p); s.give(a['points' + i], a['paint' + i], a['blink' + i], a.head.spots[i]); s.iris = light(r.colours.iris ?? begin.colours.iris); });
     mine.recipes = a.head.recipes; stage.nine = mine.people;
@@ -334,8 +368,7 @@ async function people() {
   for (let i = 0; i < portraits.length; i += 8) {
     const some = portraits.slice(i, i + 8), a = await ask('seat', { recipes: some.map((p) => p.recipe) });
     for (const [k, p] of some.entries()) {
-      const s = new Sitter(stage, await plan(beard(p.recipe) ? 'worn' : 'shaven'));
-      s.give(a['points' + k], a['paint' + k], a['blink' + k], a.head.spots[k], true); s.iris = light(p.recipe.colours.iris ?? begin.colours.iris);
+      const s = await seated(a, k, p.recipe);
       queue.push(() => { if (!stage.portrait(s, p.small)) return false; s.drop(); return true; });
     }
   }
@@ -414,7 +447,6 @@ async function main() {
   const frame = (now) => { while (queue.length && queue[0]()) queue.shift(); stage.render(now); requestAnimationFrame(frame); };
   await shape(); requestAnimationFrame(frame); document.body.classList.add('ready');
   await people(); size();
-  await felt(dressOf()); for (const d of ['worn', 'shaven', 'bare']) await felt(d);
   if ((await (await fetch('/building')).json()).state === 'working') watch();
 }
 main().catch((e) => { console.error(e); tell(e.message); });

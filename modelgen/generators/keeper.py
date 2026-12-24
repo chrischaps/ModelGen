@@ -1,4 +1,4 @@
-"""Keeper - a lighthouse keeper: watch cap, beard, roll-neck, sea boots.
+"""Keeper - a lighthouse keeper: roll-neck, sea boots, and whatever he has on his head.
 
 A stylised, animated character inside a *character's* budget, not a hero's. The body
 is a fixed plan (:func:`keeper_form`): the same rings in the same order for every
@@ -16,7 +16,8 @@ How it is put together, and why:
 * **Three rings at each elbow and knee**, close together inside the bend and further
   apart outside it, where the skin has to stretch.
 * **His head is somebody's** (:mod:`modelgen.head`): one skin on its own fixed plan, shaped by a
-  :class:`modelgen.face.Face`. Cap, beard, joints and paint all ask it where things are.
+  :class:`modelgen.face.Face`. Joints and paint ask it where things are, and so do hat, hair,
+  beard and glasses, which come from :mod:`modelgen.parts`.
 * **Every count is even**, so the lighter level is every second ring and every second
   place around: the same plan, a third of the triangles.
 
@@ -36,6 +37,7 @@ from modelgen.asset import AssetSpec
 from modelgen.face import Control, Face
 from modelgen.form import Form
 from modelgen.head import Head, head_of, plain_head
+from modelgen.parts import STUFF, Fit, Wears, covered, wear
 from modelgen.skeleton import Bone, Skeleton
 from modelgen.skin import hold, share_with, spread, tidy
 
@@ -60,9 +62,10 @@ class KeeperSpec:
     girth: float = 1.06        # round the trunk
     shoulders: float = 0.98
     head: float = 1.36         # and round the head: the face itself is ``face``
-    beard: bool = True
     face: Face = Face.of(age=66, weight=0.25, rugged=0.7, cartoon=0.55, brow_thick=0.9, tip_size=0.8, nose_out=0.3, eye_tilt=-0.4,
                          cheekbone_out=0.4, mouth_corners=0.3, ear_size=0.3, uneven=0.2)
+
+    wears: Wears = Wears()     # hat, hair, beard, brows, glasses: names off the shelf
 
     sweater: tuple[float, float, float] = (0.045, 0.075, 0.120)
     trousers: tuple[float, float, float] = (0.060, 0.052, 0.045)
@@ -71,6 +74,7 @@ class KeeperSpec:
     hair: tuple[float, float, float] = (0.560, 0.530, 0.490)
     skin: tuple[float, float, float] = (0.560, 0.270, 0.170)
     iris: tuple[float, float, float] = (0.080, 0.200, 0.260)
+    frames: tuple[float, float, float] = (0.045, 0.032, 0.024)
 
     def place(self, points) -> np.ndarray:
         """Carry points of the plan to this figure: the one place proportions are
@@ -107,8 +111,8 @@ PRESETS: dict[str, KeeperSpec] = {
                        face=Face.of(age=33, weight=-0.4, rugged=0.35, cartoon=0.45, nose_hump=0.6, nose_out=0.5, brow_thick=0.4, face_length=0.4,
                                     eye_tilt=0.3, lid_heavy=0.4, mouth_corners=0.3), sweater=(0.150, 0.130, 0.095),
                        trousers=(0.030, 0.038, 0.055), boots=(0.035, 0.035, 0.038), cap=(0.035, 0.075, 0.085), hair=(0.250, 0.085, 0.028),
-                       iris=(0.110, 0.180, 0.070)),
-    "boy": KeeperSpec(height=0.74, legs=0.84, girth=0.92, shoulders=0.88, head=1.58, beard=False,
+                       iris=(0.110, 0.180, 0.070), wears=Wears(beard="short")),
+    "boy": KeeperSpec(height=0.74, legs=0.84, girth=0.92, shoulders=0.88, head=1.58, wears=Wears(haircut="mop", beard="none"),
                       face=Face.of(age=8, cartoon=0.6, ear_out=0.9, ear_size=0.3, mouth_corners=0.8, tip_angle=0.4, eye_spacing=0.2, uneven=0.2), sweater=(0.330, 0.090, 0.045),
                       trousers=(0.055, 0.065, 0.085), boots=(0.045, 0.110, 0.095), cap=(0.330, 0.210, 0.060), hair=(0.140, 0.070, 0.030),
                       skin=(0.500, 0.250, 0.160), iris=(0.120, 0.060, 0.025)),
@@ -157,7 +161,7 @@ HOLE_ROWS = range(6, 8)
 # Sleeve: distance along the arm, radius. The first two rings are placed by hand.
 SLEEVE = (
     (0.150, 0.0625), (0.205, 0.0585), (0.243, 0.0565), (UPPER, 0.0570), (0.297, 0.0560), (0.345, 0.0560),
-    (0.400, 0.0540), (0.448, 0.0510), (0.478, 0.0545), (0.476, 0.0400),
+    (0.400, 0.0540), (0.448, 0.0510), (0.478, 0.0545), (0.452, 0.0240),      # the last is a lining: nobody sees up it
 )
 
 # Trousers: hips, then one leg down into the boot (z, centre x, half width, front y, back y).
@@ -371,8 +375,8 @@ def keeper_form(spec: KeeperSpec | None = None, detail: int = 0, name: str = "Ke
     for tag, side in ((".R", 1), (".L", -1)):
         _build_hand(form, tag, side, detail)
         _boot(form, tag, side, step)
-    _head(form, detail, head_of(spec.face), spec.beard)
-    _weights(form, step, head_of(spec.face))
+    _head(form, detail, head_of(spec.face), spec.wears)
+    _weights(form, step, head_of(spec.face), first_row(spec.wears))
     form.points = list(spec.place(form.points))
     return form
 
@@ -476,75 +480,16 @@ def _boot(form: Form, tag: str, side: int, step: int) -> None:
     form.disc(f"tread{tag}", sole.ring(0), region="sole", facing=(0, 0, -1), chart="tread", density=0.5)
 
 
-UNDER_CAP = 4                 # the first row of the head's plan that is made: the cap hides the rest
+UNDER_CAP = 4                 # the first row of the head's plan that is made where hair or a hat hides the rest
 
 
-def _head(form: Form, detail: int, head: Head, beard: bool) -> None:
-    head.lay(form, detail, bald=False, first_row=UNDER_CAP, sideburn=14 if beard else 10)
-    head.brows(form, detail)
-    if beard:
-        _moustache(form, detail, head)
-        _beard(form, detail, head)
-    _cap(form, 1 + detail, head)
+def first_row(wears: Wears) -> int:
+    return UNDER_CAP if covered(wears) else 0
 
 
-def _moustache(form: Form, detail: int, head: Head) -> None:
-    """Each half swept out and down from under the nose, past the corner of the mouth."""
-    nose, mouth, corner = head.spot("nose_base")[2], head.spot("mouth")[2], head.mouth_w
-    gap = nose - mouth
-    x = np.array([0.0020, 0.42 * corner, 0.86 * corner, 1.28 * corner, 1.50 * corner])
-    z = np.array([nose - 0.34 * gap, nose - 0.40 * gap, mouth + 0.36 * gap, mouth - 0.10 * gap, mouth - 0.80 * gap])
-    thick = np.array([0.0055, 0.0088, 0.0090, 0.0072, 0.0020])
-    for tag, side in ((".R", 1), (".L", -1)):
-        path = head.front(x * side, z, 0.35 * thick)
-        path, r = (path, thick) if detail == 0 else (path[::2], np.array([0.0070, 0.0095, 0.0020]))
-        form.tube(f"moustache{tag}", path, radius=r, sides=8 if detail == 0 else 4, region="hair", up=(0, 0, 1), chart="moustache", density=1.4)
-
-
-BEARD_SPAN = 100.0            # degrees round from the middle of the chin to in front of an ear
-
-
-def _beard(form: Form, detail: int, head: Head) -> None:
-    """A shell from ear to ear: off the cheek, out to its full depth, down to a blunt
-    point on the chest and back under the chin."""
-    cols, rows_ = (21, (0.0, 0.10, 0.28, 0.50, 0.72, 0.90, 1.0)) if detail == 0 else (11, (0.0, 0.2, 0.6, 1.0))
-    q = np.radians(np.linspace(-BEARD_SPAN, BEARD_SPAN, cols))
-    s = {n: head.spot(n)[2] for n in ("nose_base", "mouth", "chin", "under_chin", "jaw_corner", "ear")}
-    lip = s["mouth"] - head.lip_low
-    turned = np.degrees(np.abs(q))
-    # Where it begins: under the lip, up round the corner of the mouth, along the cheek to the ear; and where it ends.
-    top = np.interp(turned, [0, 10, 20, 32, 55, 80, 100], [lip - 0.005, lip - 0.003, s["mouth"] + 0.002, s["nose_base"] - 0.008, s["nose_base"] + 0.002, s["ear"] - 0.006, s["ear"] + 0.004])
-    low = np.interp(turned, [0, 28, 60, 84, 100], [s["under_chin"] - 0.052, s["under_chin"] - 0.040, s["jaw_corner"] - 0.030, s["jaw_corner"] - 0.010, s["ear"] - 0.030])
-    front = np.cos(q / 2.05) ** 2
-    edge = 1.0 - (turned / BEARD_SPAN) ** 5                            # tucks in at the ear
-    grid = []
-    for t in rows_:
-        z = top + (low - top) * t
-        skin = head.round(q, np.maximum(z, s["under_chin"] + 0.008))
-        r = np.hypot(skin[:, 0], skin[:, 1])
-        depth = (-0.003 if t else -0.007) + (0.007 + 0.024 * front) * edge * math.sin(math.pi * min(1.0, 0.06 + 0.86 * t**0.62))
-        reach = (r + depth) * (1.0 - 0.30 * front * max(0.0, t - 0.45) ** 1.4 / 0.55**1.4) * (1.0 + 0.030 * np.cos(q * 7.0) * t)
-        grid.append(np.stack([reach * np.sin(q), reach * np.cos(q), z], axis=1))
-    form.grid("beard", np.array([*grid, grid[-1] * (0.55, 0.55, 1) + (0, 0, 0.016)]), region="hair", density=1.4)
-
-
-def _cap(form: Form, step: int, head: Head) -> None:
-    """A watch cap: a roll above the brows and the ears, and a crown that stands a little off the skull."""
-    n = 20
-    t = math.tau * np.arange(0, n, step) / n
-    bearing = math.pi - t                                              # from the back, by the right, as section() runs
-    brow = head.spot("brow")[2]
-    ear = head.spot("ear")[2] + 0.030 * head.ear_size
-    front, back = brow + 0.022, max(ear + 0.004, brow - 0.018)
-    rim = (front + back) / 2 + (front - back) / 2 * np.cos(bearing)
-    rows = [head.round(bearing, rim + up, out) for up, out in ((0.004, 0.0010), (-0.004, 0.0085), (0.006, 0.0145), (0.024, 0.0150), (0.033, 0.0085))]
-    up = rows[-1] - head.middle
-    start = np.arctan2(up[:, 2], np.hypot(up[:, 0], up[:, 1]))
-    for share, out in ((0.10, 0.0095), (0.35, 0.0140), (0.61, 0.0175), (0.86, 0.0185), (1.0, 0.0165)):
-        rows.append(head.over(bearing, start + (math.pi / 2 - start) * share, out))
-    rows[-1][:] = rows[-1].mean(axis=0)
-    rows = np.array(rows)
-    form.grid("cap", rows if step == 1 else rows[[1, 2, 3, 6, 7, 9]], region="wool", wrap=True, density=1.2)
+def _head(form: Form, detail: int, head: Head, wears: Wears) -> None:
+    head.lay(form, detail, first_row=first_row(wears))
+    wear(Fit(form, head, detail, wears))
 
 
 # --- Paint ---------------------------------------------------------------------------------------
@@ -574,7 +519,16 @@ def flushes(spec: KeeperSpec) -> list[tuple]:
         (red, at("ear"), (0.03 * k, 0.05, 0.04 * k), 0.40, 0.0),
         (tired, at("eye", 0, 0.012, 0), (0.024 * k, 0.05, 0.018 * k), 0.28, 0.3),
         (dark, at("nostril"), (0.0052 * k, 0.0075 * k, 0.0048 * k), 0.85, 0.35),
+        *(_stubble(spec, at, k) if spec.wears.beard in ("stubble", "short", "chops") else ()),
     ]
+
+
+def _stubble(spec: KeeperSpec, at, k: float) -> list[tuple]:
+    """Hair that is only just there: its colour in the skin of the jaw and the upper lip."""
+    grey = tuple(0.35 * h + 0.65 * s * 0.45 for h, s in zip(spec.hair, spec.skin))
+    much = 0.55 if spec.wears.beard == "stubble" else 0.40
+    spots = [("jaw_corner", (0.030, 0.060, 0.030))] if spec.wears.beard == "chops" else [("chin", (0.036, 0.040, 0.026)), ("jaw_corner", (0.030, 0.052, 0.026)), ("nose_base", (0.026, 0.030, 0.012))]
+    return [(grey, at(name), tuple(k * r for r in radii), much, 0.45) for name, radii in spots]
 
 
 def lip_colour(spec: KeeperSpec) -> tuple[float, float, float]:
@@ -587,6 +541,7 @@ def keeper_materials(spec: KeeperSpec | None = None) -> dict:
     around), faces are painted in space, where the features are."""
     from modelgen.materials import MaterialSpec, make_material_from_spec
     from modelgen.paint import BIG, Painter
+    from modelgen.parts.stuff import Place
 
     spec = spec or KeeperSpec()
     at = lambda *p: tuple(float(c) for c in spec.place(p)[0])                        # noqa: E731
@@ -624,7 +579,7 @@ def keeper_materials(spec: KeeperSpec | None = None) -> dict:
         p.finish()
 
     knit("knit", 60, 1.0, (-1.0, 0.16), (0.52, 0.80), ((0.495, 0.515), (0.805, 0.825)))
-    knit("sleeve", 20, 0.72, (0.835, 2.0), (0.16, 0.34), ((0.125, 0.150), (0.350, 0.375)))
+    knit("sleeve", 20, 0.75, (0.802, 2.0), (0.154, 0.327), ((0.120, 0.144), (0.336, 0.360)))
     knit("collar", 40, 0.2)
 
     # Canvas trousers: pale where they bend, dark where they do not, tar at the hem.
@@ -692,17 +647,12 @@ def keeper_materials(spec: KeeperSpec | None = None) -> dict:
     p.shade(0.10, p.step(p.along("station"), 0.80, 0.92))
     p.finish()
 
-    # Beard, brows and hair: strands that fall, yellowed a little round the mouth.
-    p = canvas("hair", spec.hair, 0.72)
-    fall = p.noise(210.0, stretch=(1.0, 1.0, 0.09), detail=2.0)
-    locks = p.noise(46.0, stretch=(1.0, 1.0, 0.16), detail=2.0)
-    p.shade(p.remap(fall, 0.55, 1.28))
-    p.shade(p.remap(locks, 0.62, 1.22))
-    p.tint((0.46, 0.33, 0.17), p.spot(here("mouth", 0, 0.012, 0.006), (0.030 * k, 0.04 * k, 0.018 * k)), 0.40 if spec.beard else 0.0)
-    p.shade(0.60, p.remap(p.axis("z"), 1, 0, src=(here("under_chin")[2] - 0.06 * k, here("under_chin")[2] - 0.01 * k)))
-    p.bump(locks, 0.75, 0.0060)
-    p.bump(fall, 0.55, 0.0022)
-    p.finish()
+    # What they wear on it, each part with its own paint.
+    place = Place(here, k, spec.wears)
+    for key, stuff in STUFF.items():
+        p = canvas(key, stuff.colour(spec), stuff.rough)
+        stuff.paint(p, place)
+        p.finish()
 
     # Eyes: the iris sits where the ball looks; a painted glint keeps them alive at a distance.
     p = canvas("eye", (0.78, 0.74, 0.68), 0.16)
@@ -718,22 +668,13 @@ def keeper_materials(spec: KeeperSpec | None = None) -> dict:
     p.tint((0.95, 0.96, 1.0), p.remap(p.distance((eye[0] - 0.17 * ball, 0, eye[2] + 0.15 * ball), (0.125 * ball, BIG, 0.125 * ball)), 1, 0, src=(0.8, 1.1)))
     p.finish()
 
-    p = canvas("wool", spec.cap, 0.92)
-    around, station = p.along("around"), p.along("station")
-    ribs = p.wave(around, 38.0)
-    stitches = p.wave(station, 40.0)
-    knit = p.math("ADD", p.math("MULTIPLY", ribs, 0.72), p.math("MULTIPLY", stitches, 0.28))
-    p.shade(p.remap(knit, 0.48, 1.25))
-    p.shade(p.remap(p.noise(16.0, detail=4.0), 0.80, 1.20))
-    p.bump(knit, 0.8, 0.0038)
-    p.finish()
     return mats
 
 
 # --- Weights ------------------------------------------------------------------------------------
 
 
-def _weights(form: Form, step: int, head: Head) -> None:
+def _weights(form: Form, step: int, head: Head, top: int) -> None:
     grids = form.grids
     body, collar = grids["sweater"], grids["collar"]
     trunk = {0: {"hips": 1}, 1: {"hips": 1}, 2: {"hips": 0.7, "spine": 0.3}, 3: {"hips": 0.2, "spine": 0.8},
@@ -812,16 +753,7 @@ def _weights(form: Form, step: int, head: Head) -> None:
     for tag in (".R", ".L"):
         _boot_weights(form, tag, step)
         _hand_weights(form, tag)
-        if f"moustache{tag}" in grids:
-            hold(form, grids[f"moustache{tag}"].ids.ravel(), {"head": 1})
-    head.weigh(form, step - 1, UNDER_CAP)
-    hold(form, grids["cap"].ids.ravel(), {"head": 1})
-    beard = grids.get("beard")
-    for i in range(len(beard.ids) if beard else 0):
-        t = min(1.0, i / (len(beard.ids) - 2))
-        for j, v in enumerate(beard.ring(i)):
-            front = math.cos(math.radians(-BEARD_SPAN + 2 * BEARD_SPAN * j / (beard.ids.shape[1] - 1)) / 2.05) ** 2
-            hold(form, [v], {"head": 1 - 0.85 * front * min(1.0, t * 1.4), "jaw": 0.85 * front * min(1.0, t * 1.4) + 1e-6})
+    head.weigh(form, step - 1, top)                      # what is worn on it brought its own (modelgen.parts)
     tidy(form)
 
 

@@ -39,15 +39,11 @@ AMPLE = 0.004           # metres for a whole unit: a control that carries a poin
 
 
 def _handles(face: Face) -> tuple[list[tuple[str, int, int]], np.ndarray]:
-    """Every point of a head one could take hold of, with beard and cap, measured from between the eyes."""
-    from modelgen.generators import keeper as K
-
+    """Every point of a bare head one could take hold of, measured from between the eyes. What is worn on it
+    is held by the skin underneath (:func:`modelgen.sitting.plan`)."""
     form, head = Form("handles"), Head(face)
     head.lay(form, 0)
     head.brows(form, 0)
-    K._moustache(form, 0, head)
-    K._beard(form, 0, head)
-    K._cap(form, 1, head)
     names, points = [], []
     for part, grid in form.grids.items():
         for (i, j), v in np.ndenumerate(grid.ids):
@@ -87,7 +83,7 @@ class Grips:
     def kept(cls, folder: str | Path, run=map) -> "Grips":
         """Measured once for each version of the code that shapes a head."""
         here = Path(__file__).parent
-        code = b"".join((here / f).read_bytes() for f in ("sculpt.py", "head.py", "face.py", "form.py", "generators/keeper.py"))
+        code = b"".join((here / f).read_bytes() for f in ("sculpt.py", "head.py", "face.py", "form.py"))
         path = Path(folder) / f"grips-{hashlib.sha256(code).hexdigest()[:16]}.npy"
         keys, _ = _handles(Face())
         if path.exists():

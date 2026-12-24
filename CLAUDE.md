@@ -42,6 +42,10 @@ Start from `generators/keeper.py`. The order matters: fix the model before the w
 - **A face is a `Face`** (`modelgen.face`), never edits to the mesh. Hats, hair, beards and paint are placed
   from `Head` (`spot`, `over`, `round`), so they fit whoever is wearing them. Judge a face in clay first
   (`scripts/generate_face.py`): paint hides a weak shape.
+- **What a head wears is a part** (`modelgen.parts`): one function that lays its grids on a `Fit`, one name on
+  `SHELF`, one entry in `STUFF` for each new region. Page, recipe, paint and tests read those. Parts never look at
+  each other's vertices; they meet at the hat line (`Fit.line`). A flat face between four points that clear a
+  round skull can still cut into it, so test the middles of faces, on many heads (`tests/test_parts.py`).
 - **Somebody is a `Recipe`** (`modelgen.recipe`), one small file. Anything that makes people (page, script,
   text) writes one and leaves what is `locked` alone; people Chris makes live in `~/ModelGen/characters`, never in this repo; ask `sculpt.eased()` before keeping a face.
 - **The creator page shows the mesh that ships** (`modelgen.sitting`), never a likeness: a test holds the two

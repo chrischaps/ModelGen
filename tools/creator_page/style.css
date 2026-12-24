@@ -65,8 +65,8 @@ header { position: absolute; top: 20px; left: 26px; right: 26px; pointer-events:
 #panel { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; min-height: 0; border-left: 1px solid var(--line); background: var(--panel); }
 #panel[inert] > * { opacity: .45; }
 #broad { padding: 12px 18px 6px; } #fine { padding: 8px 18px 12px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
-#tabs { display: grid; grid-template-columns: repeat(6, 1fr); padding: 0 12px; border-block: 1px solid var(--line); background: var(--field); }
-#tabs button { position: relative; padding: 7px 0; color: var(--quiet); }
+#tabs { display: grid; grid-template-columns: repeat(7, auto); justify-content: space-between; padding: 0 14px; border-block: 1px solid var(--line); background: var(--field); }
+#tabs button { position: relative; padding: 7px 2px; color: var(--quiet); }
 #tabs button:hover { color: var(--ink); } #tabs [aria-selected="true"] { color: var(--ink); font-weight: 600; box-shadow: inset 0 -3px var(--lamp); }
 #tabs .moved::after { content: ""; position: absolute; top: 5px; right: 4px; width: 5px; height: 5px; border-radius: 50%; background: var(--lamp); }
 #tabs .shut::after { content: ""; position: absolute; top: 5px; right: 4px; width: 5px; height: 5px; border-radius: 1px; background: var(--rope); }
@@ -85,7 +85,11 @@ header { position: absolute; top: 20px; left: 26px; right: 26px; pointer-events:
 .row .less, .row .more { grid-row: 2; font-size: 12px; line-height: 1.2; color: var(--quiet); margin-top: -2px; white-space: nowrap; } .row .less { grid-column: 2; } .row .more { grid-column: 2 / -1; justify-self: end; }
 .row.colour { grid-template-columns: 1fr 34px 22px; padding: 7px 0; } .row.colour input { width: 34px; height: 24px; padding: 0; border: 1px solid var(--line); border-radius: 3px; background: none; }
 .swatches { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; } .swatches button { width: 26px; height: 20px; border-radius: 3px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .18); } .swatches [aria-pressed="true"] { outline: 2px solid var(--ink); outline-offset: 1px; }
-.row.tick { grid-template-columns: auto 1fr 22px; padding: 9px 0; } .row.tick input { width: 16px; height: 16px; accent-color: var(--lamp); }
+.row.worn { grid-template-columns: 1fr 22px; padding: 7px 0 5px; }
+.shelf { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin-top: 4px; }
+.shelf button { display: grid; justify-items: center; align-content: start; padding: 0 0 4px; border-radius: 4px; background: var(--field); overflow: hidden; }
+.shelf canvas { width: 100%; height: auto; } .shelf span { font-size: 12px; line-height: 1.15; text-align: center; padding: 1px 2px 0; color: var(--quiet); }
+.shelf button:hover { background: var(--line); } .shelf [aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--lamp); } .shelf [aria-pressed="true"] span { color: var(--ink); }
 .all { margin-top: 6px; padding: 4px 0; color: var(--quiet); text-decoration: underline var(--line); text-underline-offset: 3px; } .all:hover { color: var(--ink); }
 footer { display: grid; grid-template-columns: auto auto 1fr 1.3fr; gap: 6px; padding: 12px 18px; border-top: 1px solid var(--line); }
 footer button { padding: 9px 12px; border-radius: 4px; background: var(--field); } footer button:not(:disabled):hover { background: var(--line); }

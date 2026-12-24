@@ -650,6 +650,10 @@ class Head:
         """From the head's own measurements to where it sits on a figure's plan."""
         return self.askew(p) + (0.0, FORWARD_BY, CHIN + self.long)
 
+    def near(self, p) -> np.ndarray:
+        """How far points of the plan are from the skin: :meth:`field` from a figure's side. What is askew is left out."""
+        return self.field(np.asarray(p, float).reshape(-1, 3) - (0.0, FORWARD_BY, CHIN + self.long))
+
     # --- questions a figure asks of it, in the plan's measurements ---------------------------------------
 
     def spot(self, name: str, side: int = 1) -> np.ndarray:
@@ -715,11 +719,9 @@ class Head:
 
     # --- into a form ------------------------------------------------------------------------------------------
 
-    def lay(self, form: Form, detail: int = 0, *, density: float = 1.7, scalp: str = "hair", bald: bool = True, first_row: int = 0,
-            sideburn: int = 10, iris: str = "eye") -> None:
+    def lay(self, form: Form, detail: int = 0, *, density: float = 1.7, first_row: int = 0, iris: str = "eye") -> None:
         """Add the head to ``form``: skin, lids, lips, the inside of the mouth, ears and eyes.
-        ``first_row`` leaves out what a hat covers; ``sideburn`` is the row the hair in front of the ear reaches. ``iris`` is the middle of the eye's region, for a
-        model shown without its paint."""
+        ``first_row`` leaves out what hair or a hat covers. ``iris`` is the middle of the eye's region, for a model shown without its paint."""
         step = 1 + detail
         rows = self.whole()
         flat = self.plan(rows).reshape(rows.shape)
@@ -731,13 +733,7 @@ class Head:
                     holes |= {(i, HALF // step - 1 - c), (i, HALF // step + c)}
         start = first_row // step
 
-        def wears(i, j):
-            if (i + start, j) in holes:
-                return None
-            around = min(j, COLS // step - 1 - j) * step          # 0 at the back
-            return scalp if not bald and self._hairy((i + start) * step, HALF - around, sideburn) else "skin"
-
-        skin = form.grid("head", flat[first_row::step, ::step], region=wears, wrap=True, density=density, flip=True,
+        skin = form.grid("head", flat[first_row::step, ::step], region=lambda i, j: None if (i + start, j) in holes else "skin", wrap=True, density=density, flip=True,
                          stations=((shares - shares[first_row]) / (shares[-1] - shares[first_row]))[first_row::step])
         find = lambda i, c, side: int(skin.ids[(i - first_row) // step, self.column(c, side) // step])     # noqa: E731
         eyes, ears, mouth = self.eye_rings(), self.ear_rings(), self.mouth_rings()
@@ -764,11 +760,6 @@ class Head:
         lips = form.grid("mouth", rings, region=lambda i, j: "lips" if i >= first_red else "skin", wrap=True, first=edge, density=1.25 * density, flip=True)
         form.disc("mouth_in", lips.ring(-1), region="lips", facing=(0, 1, 0), hard=False, density=0.4)
 
-    @staticmethod
-    def _hairy(row: int, c: int, sideburn: int = 10) -> bool:
-        """Is the skin below ``row`` at half-column ``c`` scalp? A plain hairline, with a sideburn in front of the ear."""
-        return row < 5 or (c >= 8 and row < 6) or (c >= 9 and row < sideburn) or (c >= 12 and row < 17)
-
     def _eyeball(self, form: Form, tag: str, side: int, detail: int, iris: str) -> None:
         rings, sides = (6, 12) if detail == 0 else (3, 8)
         r = self.ball * (1.0 if detail == 0 else 0.93)
@@ -780,8 +771,9 @@ class Head:
         rows = rows - middle + self.plan(middle)[0]
         form.grid(f"eye{tag}", rows, region=lambda i, j: iris if i >= rings - 3 + detail else "eye", wrap=True, flip=side > 0, chart="eye", density=2.4)
 
-    def brows(self, form: Form, detail: int = 0) -> None:
-        """Eyebrows: a thick tuft each, laid along the brow."""
+    def brows(self, form: Form, detail: int = 0, *, full: float = 1.0, tuft: float = 0.0) -> None:
+        """Eyebrows: a thick tuft each, laid along the brow. ``full`` is how much hair is in them;
+        ``tuft`` turns the outer end up and out, as an old man's does."""
         g = self.v.__getitem__
         start = 0.0125 * (1 + 0.32 * g("brow_spacing"))
         end = self.eye[0] + self.eye_w + 0.0045
@@ -789,10 +781,11 @@ class Head:
         x = start + (end - start) * t
         z = self.brow_z - 0.0008 + 0.0046 * g("brow_angle") * (t - 0.40) * 2 + (0.0016 + 0.0036 * g("brow_arch")) * np.sin(math.pi * t**1.25) - 0.0050 * t**3
         z = np.maximum(z, self.open_up + 0.0070)
-        thick = max(0.30, 1 + 0.36 * g("brow_thick"))
-        r = np.array([0.0020, 0.0040, 0.0040, 0.0030, 0.0010]) * thick
+        z = z + tuft * np.array([0.0, 0.0005, 0.0018, 0.0052, 0.0092])
+        thick = max(0.30, 1 + 0.36 * g("brow_thick")) * full
+        r = (np.array([0.0020, 0.0040, 0.0040, 0.0030, 0.0010]) + tuft * np.array([0.0006, 0.0004, 0.0008, 0.0014, 0.0004])) * thick
         ahead = np.tile([0.0, 1.0, 0.0], (5, 1))
-        line = self.cast(np.stack([x, np.full(5, 0.08), z], axis=1), ahead, 0.0006)
+        line = self.cast(np.stack([x, np.full(5, 0.08), z], axis=1), ahead, 0.0006 + tuft * np.array([0.0, 0.0006, 0.0020, 0.0040, 0.0072]))
         for tag, side in ((".R", 1), (".L", -1)):
             path = self.plan(line * (side, 1, 1))
             path, rr = (path, r) if detail == 0 else (path[::2], r[::2])

@@ -9,12 +9,15 @@ from modelgen.cast import CAST
 from modelgen.face import CONTROLS, Face
 from modelgen.generators import keeper as K
 from modelgen.generators.keeper import BODY, KeeperSpec
+from modelgen.parts import BARE, Wears
 from modelgen.sculpt import Grips, eased, faults, like, pull
-from modelgen.sitting import DRESSES, dress_of, plan, sit, where
+from modelgen.sitting import dress_of, plan, sit, where
 
 NOSE = ("nose_out", "nose_length", "nose_crook", "tip_angle", "tip_size", "nose_width")
 MOUTH = ("mouth_width", "mouth_height", "mouth_corners", "mouth_out")
 SIDE = (1.0, 0.0, 0.0)
+SHAVEN = Wears(beard="none")
+OUTFITS = (Wears(), SHAVEN, BARE, Wears("straw", "plaits", "chops", "awnings", "half"), Wears("none", "bob", "chin", "fine", "square"))
 
 
 def folded() -> Face:
@@ -32,12 +35,12 @@ class PullTests(unittest.TestCase):
     def setUpClass(cls):
         cls.grips = Grips.measure(NOSE + MOUTH)
         cls.spec = KeeperSpec(face=CAST["singer"])
-        cls.plan = plan("shaven")
-        nose = np.array(sit(cls.spec, "shaven").spots["nose"])
-        cls.point = int(np.argmin([np.linalg.norm(p - nose) if h and h[0] == "head" else 9 for p, h in zip(sit(cls.spec, "shaven").points, cls.plan.handles)]))
+        cls.plan = plan(SHAVEN)
+        nose = np.array(sit(cls.spec, SHAVEN).spots["nose"])
+        cls.point = int(np.argmin([np.linalg.norm(p - nose) if h and h[0] == "head" else 9 for p, h in zip(sit(cls.spec, SHAVEN).points, cls.plan.handles)]))
 
     def _pulled(self, by, locked=()):
-        at = where(self.spec, "shaven", self.point)
+        at = where(self.spec, SHAVEN, self.point)
         to = at(self.spec.face) + np.array(by)
         face, *_ = pull(self.spec.face, self.plan.handles[self.point], to, at, self.grips, facing=SIDE, locked=locked, turns=3)
         return face, float(np.linalg.norm((at(face) - to)[1:]))
@@ -91,14 +94,20 @@ class FamilyTests(unittest.TestCase):
 
 class SittingTests(unittest.TestCase):
     def test_what_is_shown_is_what_ships(self):
-        for name, beard in (("warden", True), ("pip", False)):
-            spec = KeeperSpec(face=CAST[name], beard=beard, height=0.9, girth=1.1)
+        for name, wears in zip(("warden", "pip", "nan", "admiral", "fence"), OUTFITS):
+            spec = KeeperSpec(face=CAST[name], wears=wears, height=0.9, girth=1.1)
             shown, shipped = sit(spec, dress_of(spec)), K.keeper_form(spec)
             self.assertEqual(len(shown.points), len(shipped.points))
             self.assertLess(np.abs(shown.points - np.array(shipped.points)).max(), 1e-9, name)
+            p, faces = plan(dress_of(spec)), {}
+            for f in shipped.faces:                                      # and in the same faces, of the same stuff
+                faces[f.region] = faces.get(f.region, 0) + len(f.verts) - 2
+            self.assertEqual({r: int((p.region[p.triangles[:, 0]] == k).sum()) for k, r in enumerate(p.regions)}, faces)
+            self.assertEqual({tuple(sorted(t)) for t in p.vertex[p.triangles].tolist()},
+                             {tuple(sorted((f.verts[0], f.verts[k], f.verts[k + 1]))) for f in shipped.faces for k in range(1, len(f.verts) - 1)}, name)
 
     def test_one_plan_fits_everybody(self):
-        for dress in DRESSES:
+        for dress in OUTFITS:
             p = plan(dress)
             self.assertEqual(int(p.triangles.max()) + 1, len(p.vertex))
             for name in ("nan", "pip"):
@@ -106,8 +115,8 @@ class SittingTests(unittest.TestCase):
                 self.assertEqual((len(s.points), len(s.paint), s.blink.shape), (p.points, len(p.vertex), (2, len(p.lids), 3)))
 
     def test_a_blink_brings_the_lids_down(self):
-        s = sit(KeeperSpec(), "worn")
-        upper = s.points[plan("worn").lids]
+        s = sit(KeeperSpec(), Wears())
+        upper = s.points[plan(Wears()).lids]
         self.assertGreater((upper - s.blink[1])[:, 2].max(), 0.004)
         self.assertLess(np.abs((upper - s.blink[1])[:, 2]).min(), 0.001)
 
