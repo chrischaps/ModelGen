@@ -132,7 +132,8 @@ class Skeleton:
                 r = partly(swing_of(r, b.direction).T @ r, share)
             else:
                 raise ValueError(f"{b.name}: unknown helper kind {kind!r}")
-            out[b.name] = Move(r)
+            own = pose.get(b.name) or Move()             # what a helper does of its own comes on top: a corner of the mouth
+            out[b.name] = Move(r @ own.rotate, own.shift, own.scale)
         return out
 
     def matrices(self, pose: Pose) -> np.ndarray:

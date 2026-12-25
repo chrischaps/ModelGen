@@ -16,7 +16,7 @@ from modelgen import describe
 from modelgen.cast import member
 from modelgen.describe import Claude, Unheard, brief, made, question, schema
 from modelgen.face import CONTROLS, Face
-from modelgen.generators.keeper import BODY
+from modelgen.generators.keeper import BODY, SKIN
 from modelgen.parts import SHELF
 from modelgen.recipe import COLOURS, Recipe
 from modelgen.sculpt import faults
@@ -36,7 +36,7 @@ class MadeTests(unittest.TestCase):
 
     def changed(self, after, before=None):
         a, b = after.spec, (before or self.boxer).spec
-        return ({n for n in CONTROLS if a.face[n] != b.face[n]} | {n for n in BODY if getattr(a, n) != getattr(b, n)} | {n for n in COLOURS if getattr(a, n) != getattr(b, n)}
+        return ({n for n in CONTROLS if a.face[n] != b.face[n]} | {n for n in (*BODY, *SKIN) if getattr(a, n) != getattr(b, n)} | {n for n in COLOURS if getattr(a, n) != getattr(b, n)}
                 | {n for n in SHELF if getattr(a.wears, n) != getattr(b.wears, n)})
 
     def test_somebody_new_is_who_was_described(self):
@@ -102,9 +102,9 @@ class MadeTests(unittest.TestCase):
 class ToldTests(unittest.TestCase):
     def test_claude_is_told_of_every_control_there_is(self):
         told = brief()
-        for name in (*CONTROLS, *BODY, *SHELF):
+        for name in (*CONTROLS, *BODY, *SKIN, *SHELF):
             self.assertIn(f"\n- {name}: ", told)
-        for c in (*CONTROLS.values(), *BODY.values()):
+        for c in (*CONTROLS.values(), *BODY.values(), *SKIN.values()):
             self.assertIn(f"{c.low:g} is {c.less}, {c.high:g} is {c.more}", told)
         for shelf in SHELF.values():
             for name in shelf:
@@ -114,13 +114,13 @@ class ToldTests(unittest.TestCase):
 
     def test_an_answer_has_room_for_every_control_and_nothing_else(self):
         parts = schema()["properties"]
-        for part, names in (("face", CONTROLS), ("body", BODY), ("wears", SHELF), ("colours", COLOURS)):
+        for part, names in (("face", CONTROLS), ("body", BODY), ("skin", SKIN), ("wears", SHELF), ("colours", COLOURS)):
             self.assertEqual((set(parts[part]["properties"]), parts[part]["additionalProperties"]), (set(names), False))
 
     def test_who_there_is_now_is_told_in_full(self):
         asked = json.loads(question("older", Recipe("Nan", member("nan"), ("hat",)), "same", {"asked": "a nan"}))
         self.assertEqual((asked["asked"], asked["who"], asked["locked"], asked["asked just before"]), ("older", "same", ["hat"], {"asked": "a nan"}))
-        self.assertEqual((set(asked["now"]["wears"]), set(asked["now"]["body"]), set(asked["now"]["colours"])), (set(SHELF), set(BODY), set(COLOURS)))
+        self.assertEqual((set(asked["now"]["wears"]), set(asked["now"]["body"]), set(asked["now"]["skin"]), set(asked["now"]["colours"])), (set(SHELF), set(BODY), set(SKIN), set(COLOURS)))
         self.assertEqual(asked["now"]["face"]["age"], member("nan").face["age"])
 
     def test_the_same_words_are_not_always_the_same_person(self):

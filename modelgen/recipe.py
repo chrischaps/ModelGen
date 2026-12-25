@@ -10,6 +10,9 @@
     [body]
     height = 0.96
 
+    [skin]
+    freckles = 0.4
+
     [wears]
     hat = "none"
     haircut = "bun"
@@ -40,7 +43,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from modelgen.face import CONTROLS, Face
-from modelgen.generators.keeper import BODY, KeeperSpec
+from modelgen.generators.keeper import BODY, SKIN, KeeperSpec
 from modelgen.parts import SHELF, wears_of
 
 COLOURS = ("skin", "hair", "iris", "cap", "sweater", "coat", "trousers", "boots", "frames")
@@ -94,12 +97,13 @@ class Recipe:
     def of(cls, plain: Mapping) -> "Recipe":
         """From nested plain values, as TOML and JSON give them. Values past a control's end
         are held to it; names nobody knows are refused, so a slip of the pen is not lost."""
-        plain = _known("part of a recipe", plain, ("name", "locked", "face", "body", "wears", "colours"))
+        plain = _known("part of a recipe", plain, ("name", "locked", "face", "body", "skin", "wears", "colours"))
         name = plain.get("name", "")
         if not isinstance(name, str) or len(name) > 60:
             raise RecipeError("a name is up to 60 letters")
         face = _known("face control", plain.get("face", {}), CONTROLS)
         body = _known("body control", plain.get("body", {}), (*BODY, "beard"))
+        skin = _known("skin control", plain.get("skin", {}), SKIN)
         wears = _known("thing to wear", plain.get("wears", {}), SHELF)
         if "beard" in body:                                # as recipes were written before there was a choice of them
             old = body.pop("beard")
@@ -113,17 +117,18 @@ class Recipe:
         locked = plain.get("locked", [])
         if not isinstance(locked, (list, tuple)) or not all(isinstance(n, str) for n in locked):
             raise RecipeError("locked is a list of names")
-        _known("control to lock", dict.fromkeys(locked), (*CONTROLS, *BODY, *SHELF, *COLOURS))
+        _known("control to lock", dict.fromkeys(locked), (*CONTROLS, *BODY, *SKIN, *SHELF, *COLOURS))
         spec = replace(PLAIN, face=Face.of({k: _number(k, v) for k, v in face.items()}), wears=wears_of(wears, PLAIN.wears),
-                       **{k: BODY[k].hold(_number(k, v)) for k, v in body.items()}, **{k: light_of(v) for k, v in colours.items()})
+                       **{k: BODY[k].hold(_number(k, v)) for k, v in body.items()},
+                       **{k: SKIN[k].hold(_number(k, v)) for k, v in skin.items()}, **{k: light_of(v) for k, v in colours.items()})
         return cls(" ".join(name.split()), spec, tuple(dict.fromkeys(locked)))
 
     def plain(self) -> dict:
         """Nested plain values: only what differs from an ordinary keeper's plan."""
-        body = {k: round(getattr(self.spec, k), 4) for k in BODY if abs(getattr(self.spec, k) - getattr(PLAIN, k)) > 1e-6}
+        body, skin = ({k: round(getattr(self.spec, k), 4) for k in of if abs(getattr(self.spec, k) - getattr(PLAIN, k)) > 1e-6} for of in (BODY, SKIN))
         wears = {k: getattr(self.spec.wears, k) for k in SHELF if getattr(self.spec.wears, k) != getattr(PLAIN.wears, k)}
         face = {k: round(v, 4) for k, v in self.spec.face.given if abs(v - CONTROLS[k].rest) > 1e-6}
-        return {"name": self.name, "locked": list(self.locked), "face": face, "body": body, "wears": wears,
+        return {"name": self.name, "locked": list(self.locked), "face": face, "body": body, "skin": skin, "wears": wears,
                 "colours": {k: hexed(getattr(self.spec, k)) for k in COLOURS if hexed(getattr(self.spec, k)) != hexed(getattr(PLAIN, k))}}
 
     # --- to and from a file -------------------------------------------------------------------
@@ -133,7 +138,7 @@ class Recipe:
         say = lambda v: json.dumps(v, ensure_ascii=False) if not isinstance(v, float) else f"{v:g}"      # noqa: E731  a TOML string is a JSON one
         out = ["# Somebody made with ModelGen. Edit this by hand or with: python tools/creator.py", f"name = {say(plain['name'])}"]
         out += [f"locked = {say(plain['locked'])}"] if plain["locked"] else []
-        for table in ("face", "body", "wears", "colours"):
+        for table in ("face", "body", "skin", "wears", "colours"):
             if plain[table]:
                 out += ["", f"[{table}]", *(f"{k} = {say(v)}" for k, v in plain[table].items())]
         return "\n".join(out) + "\n"

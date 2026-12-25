@@ -107,4 +107,5 @@ def bust(face: Face | None = None, wears: Wears = Wears(), detail: int = 0, name
     form, head = Form(name), head_of(face or Face())
     head.lay(form, detail, iris="iris", first_row=4 if covered(wears) else 0)
     wear(Fit(form, head, detail, wears))
+    head.weigh(form, detail, 4 if covered(wears) else 0)
     return form

@@ -28,7 +28,7 @@ from pathlib import Path
 
 from modelgen import cast
 from modelgen.face import CONTROLS, Face
-from modelgen.generators.keeper import BODY
+from modelgen.generators.keeper import BODY, SKIN
 from modelgen.parts import SHELF
 from modelgen.recipe import COLOURS, Recipe, RecipeError, hexed, light_of
 from modelgen.sculpt import eased, faults
@@ -38,7 +38,7 @@ LONGEST = 600               # letters: a description, not a story
 MODELS = ("fable", "opus", "sonnet", "haiku")       # what the claude command calls the newest of each
 EFFORTS = {"low": 90, "medium": 120, "high": 240, "xhigh": 420, "max": 600}          # and how many seconds each may take
 GROWN = 18
-PARTS = ("face", "body", "wears", "colours")
+PARTS = ("face", "body", "skin", "wears", "colours")
 SHOWN = ("admiral", "singer", "pip")          # members of the cast given as examples
 
 
@@ -73,6 +73,9 @@ Fine controls, also under "face". Left out, they are ordinary (0):
 Under "body":
 {chr(10).join(control(c) for c in BODY.values())}
 
+Under "skin" (its colour is under "colours"):
+{chr(10).join(control(c) for c in SKIN.values())}
+
 Under "wears", one name each:
 {shelves}
 
@@ -81,7 +84,7 @@ Colours are matt and a little faded, like paint left out in the weather. These s
 {chr(10).join(f"- {k}: {' '.join(v)}" for k, v in swatches.items())}
 
 # How to make somebody
-- Start with the broad controls. They do most of the work: at 70 the bags, folds and jowls are there already, so don't add them again.
+- Start with the broad controls. They do most of the work: at 70 the bags, folds, jowls and wrinkles are there already, so don't add them again.
 - Then find the four to ten fine controls that make this person and nobody else, and commit to them: 0.6 to 1 where it matters. Leave the others out. A face with everything moved a little is nobody.
 - Two people described differently should be told apart across a street: by skull, jaw, nose and outline first, and by hat and colour last.
 - Think what their life did to them. A boxer's nose has been broken; somebody who has laughed for sixty years has it round the eyes.
@@ -111,7 +114,7 @@ def schema() -> dict:
     """The only shape an answer can have."""
     table = lambda of: {"type": "object", "additionalProperties": False, "properties": of}                    # noqa: E731
     return {**table({"who": {"enum": ["new", "same"]}, "name": {"type": "string"}, "said": {"type": "string"}, "missing": {"type": "string"},
-                     "face": table({n: {"type": "number"} for n in CONTROLS}), "body": table({n: {"type": "number"} for n in BODY}),
+                     "face": table({n: {"type": "number"} for n in CONTROLS}), "body": table({n: {"type": "number"} for n in BODY}), "skin": table({n: {"type": "number"} for n in SKIN}),
                      "wears": table({kind: {"enum": list(shelf)} for kind, shelf in SHELF.items()}), "colours": table({c: {"type": "string"} for c in COLOURS})}),
             "required": ["who", "name", "said", *PARTS]}
 
@@ -122,7 +125,7 @@ def question(words: str, recipe: Recipe, who: str | None = None, last: Mapping |
     dice = dice or random.Random()
     spec = recipe.spec
     now = {"face": {n: round(spec.face[n], 2) for n in CONTROLS if spec.face[n] != CONTROLS[n].rest or CONTROLS[n].group == "person"},
-           "body": {n: round(getattr(spec, n), 2) for n in BODY}, "wears": {k: getattr(spec.wears, k) for k in SHELF}, "colours": {c: hexed(getattr(spec, c)) for c in COLOURS}}
+           "body": {n: round(getattr(spec, n), 2) for n in BODY}, "skin": {n: round(getattr(spec, n), 2) for n in SKIN}, "wears": {k: getattr(spec.wears, k) for k in SHELF}, "colours": {c: hexed(getattr(spec, c)) for c in COLOURS}}
     asked = {"asked": words, "who": who or "for you to decide", "now": {"name": recipe.name, **now}, "locked": list(recipe.locked),
              "thrown for": {"name begins with one of": dice.sample("ABCDEFGHIJKLMNOPRSTVWZ", 3), "skin": dice.choice(cast.SKINS), "something they have on": dice.choice(cast.KNITS + cast.COATS)}}
     if last:
@@ -156,7 +159,7 @@ def made(answer: Mapping, recipe: Recipe, who: str | None = None) -> Described:
     if not isinstance(answer, Mapping):
         raise Unheard("The answer wasn't a person. Try saying it another way.")
     who = who or ("same" if answer.get("who") == "same" else "new")
-    known = {"face": CONTROLS, "body": BODY, "wears": SHELF, "colours": COLOURS}
+    known = {"face": CONTROLS, "body": BODY, "skin": SKIN, "wears": SHELF, "colours": COLOURS}
     given: dict[str, dict] = {}
     for part, names in known.items():
         table = answer.get(part)
@@ -190,7 +193,7 @@ def _words(text, longest: int = 400) -> str:
 
 
 def _sound(part: str, name: str, value) -> bool:
-    if part in ("face", "body"):
+    if part in ("face", "body", "skin"):
         return isinstance(value, (int, float)) and not isinstance(value, bool) and value == value
     if part == "wears":
         return isinstance(value, str) and value in SHELF[name]

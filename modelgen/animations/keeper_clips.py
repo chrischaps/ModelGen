@@ -1,9 +1,12 @@
-"""Keeper clips - keeping watch, walking the rocks, and raising the light.
+"""Keeper clips - keeping watch, walking the rocks, raising the light, and five faces.
 
 Each clip is ``pose_at(phase)``, phase 0..1, and starts where it ends. Feet are placed
 and the legs worked back from them (:func:`modelgen.acting.stand`), so nothing slides
 while it stands. Parts do not move together: the chest follows the hips, the head
 follows the chest, a hand follows its arm. That lag is most of what reads as weight.
+
+The faces (:data:`FACES`) key a face and nothing below it. In Flint each is a layer over whatever the body is
+doing: ``layers = [{ clip = "Keeper_Happy", mode = "override", weight = 1.0 }]``, faded in and out by its weight.
 """
 
 from __future__ import annotations
@@ -13,6 +16,7 @@ import math
 import numpy as np
 
 from modelgen.acting import arm, both, grip, look, merge, stand, trunk
+from modelgen.feeling import FEELINGS, feel, shut
 from modelgen.skeleton import Move, Pose, Skeleton, mirrored, turn
 
 TAU = math.tau
@@ -40,10 +44,10 @@ def blink(skeleton: Skeleton, shut: float) -> Pose:
     for tag in (".R", ".L"):
         up, low = _climb(skeleton, "lid" + tag), _climb(skeleton, "lid_low" + tag)
         meet = low + 0.22 * (up - low)
-        # A skinned lid falls short of its bone, so it goes further; and it is flat between its rings, so it rides out over the ball.
-        out = 0.05 * float(np.linalg.norm(np.subtract(skeleton["lid" + tag].tail, skeleton["lid" + tag].head)))
+        # Skinned lids fall short of their bones, so they go further; and each is flat between its rings, so it rides out over the ball.
+        out = 0.070 * float(np.linalg.norm(np.subtract(skeleton["lid" + tag].tail, skeleton["lid" + tag].head)))
         pose["lid" + tag] = Move(turn("x", 1.22 * (meet - up) * shut), np.array([0.0, out * shut, 0.0]))
-        pose["lid_low" + tag] = Move(turn("x", (meet - low) * shut))
+        pose["lid_low" + tag] = Move(turn("x", 1.50 * (meet - low) * shut))
     return pose
 
 
@@ -214,4 +218,35 @@ def stride(skeleton: Skeleton) -> float:
     return STEP * _stature(skeleton)[0] / STANCE
 
 
+# --- Faces ----------------------------------------------------------------------------------------------
+
+SECONDS = 4.0
+# A held face goes dead, so none of these is: when they blink, how long over it, how much the feeling comes and goes,
+# and where the eyes go, in degrees to the left at moments of the clip.
+ALIVE: dict[str, dict] = {
+    "happy": dict(blinks=(0.36, 0.86), length=0.030, swell=0.12, glances=()),
+    "sad": dict(blinks=(0.30, 0.78), length=0.075, swell=0.10, glances=((0.42, 0.72, -7.0),)),
+    "angry": dict(blinks=(0.62,), length=0.026, swell=0.08, glances=()),
+    "afraid": dict(blinks=(0.18, 0.23, 0.70), length=0.022, swell=0.10, glances=((0.28, 0.46, 13.0), (0.50, 0.66, -13.0)), shake=0.05),
+    "surprised": dict(blinks=(0.55, 0.61), length=0.024, swell=0.10, glances=()),
+}
+
+
+def face(feeling: str):
+    """A clip of one feeling, at full strength from end to end: its layer's weight brings it on."""
+    alive = ALIVE[feeling]
+
+    def pose(skeleton: Skeleton, phase: float) -> Pose:
+        much = 1.0 - alive["swell"] * (0.5 - 0.5 * math.cos(TAU * phase)) + alive.get("shake", 0.0) * math.sin(14 * TAU * phase) * math.sin(math.pi * phase) ** 2
+        aside = sum(degrees * _hold(phase, start, start + 0.04, end - 0.04, end) for start, end, degrees in alive["glances"])
+        made = feel(skeleton, feeling, much)
+        for tag in (".R", ".L"):
+            made["eye" + tag] = Move(turn("z", aside) @ made["eye" + tag].rotate)
+        closed = min(1.0, 1.5 * max(max(0.0, 1 - abs(phase - t) / alive["length"]) for t in alive["blinks"]))
+        return shut(skeleton, made, closed)
+
+    return pose
+
+
 CLIPS = {"Watch": (watch, 6.0), "WalkCycle": (walk, 1.10), "RaiseLight": (raise_light, 5.0)}
+FACES = {name.capitalize(): (face(name), SECONDS) for name in FEELINGS}

@@ -2,6 +2,7 @@
 
     python tools/flint_lab.py lantern                       # day and dusk, one level a frame
     python tools/flint_lab.py keeper --clip WalkCycle --at 0,0.25,0.5,0.75
+    python tools/flint_lab.py keeper --clip WalkCycle --face Happy --at 0.3
     python tools/flint_lab.py keeper --light dusk --clip RaiseLight --at 2.3 --with lantern@0.053,1.014,-0.642,-118
     python tools/flint_lab.py quay --sea -1.45 --settle 4 --with lantern@-1,0.6,0     # does the ground hold it up?
 
@@ -90,9 +91,17 @@ roughness = {rough}
 """
 
 
+def animator(entity: str, name: str, clip: str | None, face: str | None = None) -> str:
+    """What plays on somebody: a clip, and a face laid over it, which keys the face and nothing below."""
+    if not clip and not face:
+        return ""
+    text = f"[entities.{entity}.skeleton]\n[entities.{entity}.animator]\nclip = \"{full_clip(name, clip or face)}\"\nplaying = true\nautoplay = true\nloop = true\n"
+    return text + (f"layers = [{{ clip = \"{full_clip(name, face)}\", mode = \"override\", weight = 1.0 }}]\n" if face else "")
+
+
 def beside(placed: str, copy: int = 0) -> str:
     """Another asset set down in the scene: ``name@x,y,z`` or ``name@x,y,z,yaw``, metres
-    in the engine's axes, and ``:Clip`` after it to play one. How a thing gets into a
+    in the engine's axes, and ``:Clip`` after it to play one, or ``:Clip+Face``. How a thing gets into a
     hand: the engine has no way to hang one entity from another's bone. ``copy`` is how
     many of the same are there already; the next one's entities are renamed."""
     placed, _, clip = placed.partition(":")
@@ -101,15 +110,14 @@ def beside(placed: str, copy: int = 0) -> str:
     shutil.copy2(OUTPUT / f"{name}.glb", LAB / "models" / f"{name}.glb")
     prefab = OUTPUT / f"{name}.prefab.toml"
     body = prefab.read_text(encoding="utf-8") if prefab.exists() else f"[entities.{name}.transform]\nposition = [0, 0, 0]\n[entities.{name}.model]\nasset = \"{name}\"\n"
-    if clip:
-        clip = full_clip(name, clip)
-        body += f"[entities.{name}.skeleton]\n[entities.{name}.animator]\nclip = \"{clip}\"\nplaying = true\nautoplay = true\nloop = true\n"
+    clip, _, face = clip.partition("+")
+    body += animator(name, name, clip, face)
     if copy:
         body = re.sub(r"(\[entities\.\w+|parent = \"\w+)", rf"\1_{copy + 1}", body)
     return "\n" + body[body.index("[entities."):].replace("position = [0, 0, 0]", f"position = [{x:g}, {y:g}, {z:g}]\nrotation = [0, {turn:g}, 0]", 1)
 
 
-def stage(name: str, light: str, *, clip: str | None = None, turn: float = 0.0, others=(), sea: float | None = None) -> Path:
+def stage(name: str, light: str, *, clip: str | None = None, face: str | None = None, turn: float = 0.0, others=(), sea: float | None = None) -> Path:
     """A scene with the asset at the origin: its prefab's entities when it has one
     (so the light and the pivot are looked at too), else the bare model."""
     (LAB / "models").mkdir(parents=True, exist_ok=True)
@@ -124,9 +132,7 @@ def stage(name: str, light: str, *, clip: str | None = None, turn: float = 0.0, 
             text = re.sub(r"(\[entities\.\w+\.transform\]\nposition = \[0, 0, 0\])", rf"\1\nrotation = [0, {turn}, 0]", text, count=1)
     else:
         text += f"\n[entities.subject.transform]\nposition = [0, 0, 0]\nrotation = [0, {turn}, 0]\n[entities.subject.model]\nasset = \"{name}\"\n"
-        if clip:
-            clip = full_clip(name, clip)
-            text += f"[entities.subject.skeleton]\n[entities.subject.animator]\nclip = \"{clip}\"\nplaying = true\nautoplay = true\nloop = true\n"
+        text += animator("subject", name, clip, face)
     here: list[str] = []
     for other in others:
         kind = re.split("[@:]", other)[0]
@@ -211,8 +217,9 @@ def main() -> None:
     p.add_argument("--pitch", type=float, default=14.0)
     p.add_argument("--far", type=float, default=1.0, help="stand this many times further back")
     p.add_argument("--clip", help="play this animation")
+    p.add_argument("--face", help="lay this one over it: Happy, Sad, Angry, Afraid or Surprised")
     p.add_argument("--at", default="0", help="seconds into the clip, comma separated")
-    p.add_argument("--with", dest="others", action="append", default=[], metavar="NAME@X,Y,Z[,YAW]", help="set another asset beside it")
+    p.add_argument("--with", dest="others", action="append", default=[], metavar="NAME@X,Y,Z[,YAW][:CLIP[+FACE]]", help="set another asset beside it")
     p.add_argument("--sea", type=float, help="water at this height instead of ground at 0")
     p.add_argument("--look", help="aim at x,y,z (engine axes) instead of the asset's middle")
     p.add_argument("--distance", type=float, help="metres from there")
@@ -231,10 +238,10 @@ def main() -> None:
             print(f"{name}: at rest at ({', '.join(f'{c:.3f}' for c in at)})")
         return
     for light in args.light or ["day", "dusk"]:
-        scene = stage(args.name, light, clip=args.clip, others=args.others, sea=args.sea)
+        scene = stage(args.name, light, clip=args.clip, face=args.face, others=args.others, sea=args.sea)
         for yaw in (float(y) for y in args.yaw.split(",")):
-            for at in args.at.split(",") if args.clip or any(":" in o for o in args.others) else [None]:
-                tag = f"{args.name}_{light}_{yaw:.0f}" + (f"_{args.clip or 'scene'}_{at}" if at else "")
+            for at in args.at.split(",") if args.clip or args.face or any(":" in o for o in args.others) else [None]:
+                tag = f"{args.name}_{light}_{yaw:.0f}" + (f"_{'_'.join(filter(None, (args.clip, args.face))) or 'scene'}_{at}" if at else "")
                 extra = ("--anim-time", at) if at else ()
                 print(shoot(scene, tag, target=target, distance=distance, yaw=yaw, pitch=args.pitch, extra=extra,
                             size=tuple(int(c) for c in args.size.split("x"))))

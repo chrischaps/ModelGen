@@ -11,6 +11,8 @@ from pathlib import Path
 from unittest import mock
 
 from modelgen.cast import CAST, dressed, member
+from modelgen.feeling import FEELINGS
+from modelgen.generators.keeper import SKIN
 from modelgen.recipe import Recipe
 
 HERE = Path(__file__).resolve().parent.parent
@@ -58,6 +60,17 @@ class CreatorTests(unittest.TestCase):
     def test_the_page_fetches_nothing_from_elsewhere(self):
         for path in (HERE / "tools" / "creator_page").iterdir():
             self.assertNotRegex(path.read_text(encoding="utf-8").replace("http://www.w3.org/", ""), r"https?://", path.name)
+
+    def test_a_face_can_be_tried_on_and_no_other_word_does_it(self):
+        nan = Recipe("Nan", member("nan")).plain()
+        begin = self.ask("start")[1]
+        self.assertEqual(([c["name"] for c in begin["skin"]], begin["feelings"]), (list(SKIN), list(FEELINGS)))
+        faces = {how: self.ask("shape", {"recipe": nan, "feeling": how}) for how in ("", *FEELINGS)}
+        self.assertEqual({status for status, _ in faces.values()}, {200})
+        self.assertEqual(len({said for _, said in faces.values()}), 1 + len(FEELINGS))
+        self.assertEqual(faces[""][1], self.ask("shape", {"recipe": nan})[1])
+        for wrong in ("smug", ["happy"], 3):
+            self.assertEqual(self.ask("shape", {"recipe": nan, "feeling": wrong})[0], 400, wrong)
 
     def test_somebody_is_saved_opened_and_not_lost(self):
         nan = Recipe("Old Nan", dressed(CAST["nan"], 1)).plain()
@@ -143,7 +156,7 @@ class CreatorTests(unittest.TestCase):
 
     def test_an_unfinished_draft_is_made_whole(self):
         status, said = self.ask("check", {"recipe": {"face": {"age": 70}}})
-        self.assertEqual((status, set(said["recipe"])), (200, {"name", "locked", "face", "body", "wears", "colours"}))
+        self.assertEqual((status, set(said["recipe"])), (200, {"name", "locked", "face", "body", "skin", "wears", "colours"}))
         self.assertEqual(self.ask("check", {"recipe": {"face": {"a_control_long_gone": 1}}})[0], 400)
 
     def test_a_build_leaves_other_peoples_files_alone(self):

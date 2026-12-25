@@ -17,6 +17,7 @@ from functools import lru_cache
 
 import numpy as np
 
+from modelgen.complexion import crease_colour, freckle_colour, marks
 from modelgen.face import Face
 from modelgen.form import Form
 from modelgen.generators import keeper as K
@@ -29,7 +30,7 @@ from modelgen.sculpt import _handles
 SKINNED = ("head", "lids.R", "lids.L", "ear.R", "ear.L", "ear_in.R", "ear_in.L", "mouth", "mouth_in")      # what hollows darken
 OWN = ("head", "lids.R", "lids.L", "ear.R", "ear.L", "mouth")                                             # and what is its own handle
 WHITE = (0.78, 0.74, 0.68)
-MADE = {"skin": "skin", "eye": "eye", "lips": "lips", **{k: s.made for k, s in STUFF.items()}}     # how a page lights a region
+MADE = {"skin": "skin", "eye": "eye", "lips": "lips", "inside": "inside", "teeth": "teeth", **{k: s.made for k, s in STUFF.items()}}     # how a page lights a region
 
 
 def dress_of(spec: K.KeeperSpec, bare: bool = False) -> Wears:
@@ -166,29 +167,35 @@ def _seen(light: np.ndarray) -> np.ndarray:
     return np.round(255 * np.where(c <= 0.0031308, 12.92 * c, 1.055 * c ** (1 / 2.4) - 0.055)).astype(np.uint8)
 
 
-@lru_cache(maxsize=1)
-def _lid_weights() -> tuple[tuple[str, ...], np.ndarray]:
-    """How a blink takes hold of the lids: the same for everybody."""
-    form, head = Form("lids"), head_of(Face())
-    head.lay(form, 0)
-    head.weigh(form, 0)
-    ids = np.concatenate([form.grids[f"lids{t}"].ids[1:].ravel() for t in (".R", ".L")])
-    bones = ("head", "lid.R", "lid_low.R", "lid.L", "lid_low.L")
-    return bones, np.array([[form.weights[int(v)].get(b, 0.0) for b in bones] for v in ids])
+@lru_cache(maxsize=64)
+def _held(dress: Wears) -> tuple[list[int], np.ndarray]:
+    """How the joints take hold of a figure in one ``dress``, which is the same whoever is in it: which joints, by their
+    place in the skeleton, and a row for every point."""
+    form, skeleton = K.keeper_form(K.KeeperSpec(wears=dress)), K.keeper_skeleton()
+    bones = sorted({b for held in form.weights.values() for b in held}, key=skeleton.index.get)
+    column = {b: k for k, b in enumerate(bones)}
+    out = np.zeros((len(form.points), len(bones)))
+    for v, held in form.weights.items():
+        for b, much in held.items():
+            out[v, column[b]] = much
+    out[out.sum(axis=1) == 0, column["hips"]] = 1             # a point no face uses was given to nobody
+    return [skeleton.index[b] for b in bones], out
 
 
 @dataclass
 class Sitter:
-    points: np.ndarray             # metres, facing +Y, feet on the ground
+    points: np.ndarray             # metres, facing +Y, feet on the ground, with a face at rest
+    felt: np.ndarray               # the same points, with what they feel on it
     paint: np.ndarray              # (corners, 4) bytes: colour as seen, and how much light gets in
     blink: np.ndarray              # (2, lids, 3): half shut, shut
     spots: dict[str, list[float]]  # where things are, for a camera to look at
     scale: float                   # metres of the figure to a metre of the head's own plan
+    marks: np.ndarray              # (n, 8), on the face at rest: freckles, then creases, whose strength is below 0 (modelgen.complexion)
 
 
 @lru_cache(maxsize=96)
-def sit(spec: K.KeeperSpec, dress: Wears) -> Sitter:
-    from modelgen.animations.keeper_clips import blink
+def sit(spec: K.KeeperSpec, dress: Wears, feeling: str = "") -> Sitter:
+    from modelgen.feeling import FEELINGS, feel, shut
     from modelgen.skeleton import deform
 
     p, head = plan(dress), head_of(spec.face)
@@ -202,7 +209,7 @@ def sit(spec: K.KeeperSpec, dress: Wears) -> Sitter:
     lost = sum(much * np.clip(1 - head.field(at + far * normals[p.skinned]) / far, 0, 1) for far, much in ((0.005, 0.34), (0.012, 0.36), (0.024, 0.34)))
     light[p.skinned] = np.clip(1 - 0.85 * lost, 0.12, 1)
 
-    wears = {"skin": spec.skin, "eye": WHITE, "lips": K.lip_colour(spec), **{k: s.colour(spec) for k, s in STUFF.items()}}
+    wears = {"skin": spec.skin, "eye": WHITE, "lips": K.lip_colour(spec), "inside": K.INSIDE, "teeth": K.TEETH, **{k: s.colour(spec) for k, s in STUFF.items()}}
     colour = np.array([wears[r] for r in p.regions])[p.region]
     skin = np.flatnonzero(p.region == p.regions.index("skin"))
     q = points[p.vertex[skin]]
@@ -221,14 +228,17 @@ def sit(spec: K.KeeperSpec, dress: Wears) -> Sitter:
             paint[c, 3] = round(255 * min(1.0, max(0.0, stripes(region, plain.points[v][2], along))))
 
     skeleton = K.keeper_skeleton(spec)
-    bones, weights = _lid_weights()
-    pick = [skeleton.index[b] for b in bones]
-    shut = np.array([deform(points[p.lids], weights, skeleton.matrices(blink(skeleton, s))[pick]) for s in (0.5, 1.0)])
+    bones, weights = _held(dress)
+    pose = feel(skeleton, feeling) if feeling else {}
+    felt = deform(points, weights, skeleton.matrices(pose)[bones]) if feeling else points
+    closed = np.array([deform(points[p.lids], weights[p.lids], skeleton.matrices(shut(skeleton, pose, s))[bones]) for s in (0.5, 1.0)])
     place = lambda name, side=1: [round(float(c), 5) for c in spec.place(head.spot(name, side))[0]]      # noqa: E731
     spots = {"between": [round(float(c), 5) for c in spec.place((0.0, FORWARD_BY, CHIN + head.long))[0]],
              "eye.R": place("eye"), "eye.L": place("eye", -1), "top": [0.0, 0.0, round(float(points[:, 2].max()), 5)],
              **{n: place(n) for n in ("nose", "mouth", "chin", "brow", "ear", "cheek", "jaw_corner", "crown")}}
-    return Sitter(points, paint, shut, {**spots, "ball": head.ball * scale}, scale)
+    spots |= {"ball": head.ball * scale, "down": FEELINGS[feeling].get("down", 0.0) if feeling else 0.0, "freckle": freckle_colour(spec.skin), "crease": crease_colour(spec.skin)}
+    on = marks(spec)
+    return Sitter(points, felt, paint, closed, spots, scale, np.concatenate([on["freckle"], on["crease"] * (1, 1, 1, 1, 1, 1, 1, -K.CREASE)]))
 
 
 def where(spec: K.KeeperSpec, dress: Wears, point: int):

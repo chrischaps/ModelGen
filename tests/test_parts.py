@@ -160,7 +160,8 @@ class TogetherTests(unittest.TestCase):
                 ids = np.unique(np.concatenate([form.grids[p].ids.ravel() for p in worn]))
                 moved = np.linalg.norm(shouting.points[ids] - np.array(form.points)[ids], axis=1)
                 self.assertGreater(moved.max(), 0.004, beard)                            # it does go with the jaw
-                self.assertLess(moved.min(), 0.002, beard)                               # and stays on the cheek
+                if beard != "chin":                                                      # which is all on the jaw
+                    self.assertLess(moved.min(), 0.002, beard)                           # and stays on the cheek
 
 
 class ShelfTests(unittest.TestCase):

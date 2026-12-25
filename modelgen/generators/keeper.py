@@ -34,6 +34,7 @@ from pathlib import Path
 import numpy as np
 
 from modelgen.asset import AssetSpec
+from modelgen.complexion import crease_colour, freckle_colour, marks
 from modelgen.face import Control, Face
 from modelgen.form import Form
 from modelgen.head import Head, head_of, plain_head
@@ -61,6 +62,10 @@ class KeeperSpec:
                          cheekbone_out=0.4, mouth_corners=0.3, ear_size=0.3, uneven=0.2)
 
     wears: Wears = Wears()     # from hat to shoes: names off the shelf
+
+    freckles: float = 0.0      # what the skin has on it, besides its colour (:mod:`modelgen.complexion`)
+    blush: float = 0.0
+    wrinkles: float = 0.0      # added to those that come with the years
 
     sweater: tuple[float, float, float] = (0.045, 0.075, 0.120)
     trousers: tuple[float, float, float] = (0.060, 0.052, 0.045)
@@ -128,6 +133,13 @@ BODY: dict[str, Control] = {c.name: c for c in (
     Control("limbs", "body", "thin limbs", "thick limbs", 0.86, 1.18, KeeperSpec.limbs),
 )}
 
+# What the skin has on it. None of it moves a vertex.
+SKIN: dict[str, Control] = {c.name: c for c in (
+    Control("freckles", "skin", "none", "covered in them", 0.0, 1.0, KeeperSpec.freckles),
+    Control("blush", "skin", "pale cheeks", "ruddy cheeks and nose", -1.0, 1.0, KeeperSpec.blush),
+    Control("wrinkles", "skin", "smooth for their age", "very lined", -1.0, 1.0, KeeperSpec.wrinkles),
+)}
+
 # The same plan, three people, each in their own clothes. Everything but this is shared.
 PRESETS: dict[str, KeeperSpec] = {
     "keeper": KeeperSpec(),
@@ -146,7 +158,7 @@ PRESETS: dict[str, KeeperSpec] = {
 # --- Joints ------------------------------------------------------------------------------
 
 
-FACE_JOINTS = ("eye", "lid", "lid_low", "brow")
+FACE_JOINTS = ("eye", "lid", "lid_low", "brow", "brow_up", "apple", "apple_up", "corner")
 
 
 def keeper_joints(head: Head | None = None) -> dict[str, np.ndarray]:
@@ -161,7 +173,7 @@ def keeper_joints(head: Head | None = None) -> dict[str, np.ndarray]:
         "clavicle": np.array([0.030, 0.012, 1.275]), "shoulder": SHOULDER, "elbow": elbow, "wrist": wrist,
         "hand_tip": wrist + ARM * 0.09, "hip": HIP, "knee": knee, "ankle": ankle,
         "ball": np.array([0.100, 0.150, 0.030]), "toe_tip": np.array([0.100, 0.265, 0.030]),
-        "jaw": head.spot("jaw"), "jaw_tip": head.spot("chin"),
+        "jaw": head.spot("jaw"), "jaw_tip": head.spot("chin"), "lip_up": head.spot("lip_up"), "lip_low": head.spot("lip_low"),
         **{name + tag: head.spot(name, side) for name in FACE_JOINTS for tag, side in (("", 1), (".L", -1))},
     }
     for name, finger in fingers().items():
@@ -179,12 +191,20 @@ def keeper_skeleton(spec: KeeperSpec | None = None) -> Skeleton:
         Bone("spine", "hips", j["spine"], j["chest"]), Bone("chest", "spine", j["chest"], j["neck"]),
         Bone("neck", "chest", j["neck"], j["head"]), Bone("head", "neck", j["head"], j["head_tip"]),
         Bone("jaw", "head", j["jaw"], j["jaw_tip"]),
+        Bone("lip_up", "head", tuple(np.subtract(j["lip_up"], (0, 0.02, 0))), j["lip_up"]),
+        Bone("lip_low", "jaw", tuple(np.subtract(j["lip_low"], (0, 0.02, 0))), j["lip_low"]),
     ]
+    # A brow's joint is as long as there is room to raise it: a great tuft of one would come out through the peak of a cap.
+    room = 0.35 if spec.wears.hat != "none" and spec.wears.brows == "awnings" else 1.0
+    raised = lambda t: tuple(np.add(j["brow" + t], room * np.subtract(j["brow_up" + t], j["brow" + t])))       # noqa: E731
     # A lid turns about the middle of its eye and points at its own edge, so a blink knows how far it has to go.
     looks = lambda t: [                                                              # noqa: E731
         Bone("eye", "head", j["eye" + t], tuple(np.add(j["eye" + t], (0, 0.03, 0)))),
         Bone("lid", "head", j["eye" + t], j["lid" + t]), Bone("lid_low", "head", j["eye" + t], j["lid_low" + t]),
-        Bone("brow", "head", j["brow" + t], tuple(np.add(j["brow" + t], (0, 0.03, 0)))),
+        # A brow and a cheek point the way they rise, along the skin. A corner of the mouth hangs from the hinge of the jaw
+        # and turns half as far as it, so that it stays between the lips; its other end is where they meet.
+        Bone("brow", "head", j["brow" + t], raised(t)), Bone("cheek", "head", j["apple" + t], j["apple_up" + t]),
+        Bone("corner", "head", j["jaw"], j["corner" + t], follow=("part", "jaw", 0.5)),
     ]
     side = [
         Bone("shoulder", "chest", j["clavicle"], j["shoulder"]),
@@ -211,7 +231,7 @@ def keeper_skeleton(spec: KeeperSpec | None = None) -> Skeleton:
     flip = lambda p: (-p[0], p[1], p[2])                                             # noqa: E731
     bones = list(centre)
     for tag, t in ((".R", ""), (".L", ".L")):
-        bones += [Bone(b.name + tag, b.parent, b.head, b.tail) for b in looks(t)]
+        bones += [Bone(b.name + tag, b.parent, b.head, b.tail, b.follow) for b in looks(t)]
     for tag, turn_ in ((".R", lambda p: p), (".L", flip)):
         for b in side:
             follow = b.follow and (b.follow[0], b.follow[1] + tag, b.follow[2])
@@ -358,6 +378,9 @@ RED = (0.66, 0.155, 0.095)
 FAIR = (0.50, 0.24, 0.14)       # skin at least this light takes a flush at its full strength
 
 
+CREASE = 0.62                   # how much of its own colour a crease shows, at its deepest
+
+
 def under(skin, colour, how: float = 1.0) -> tuple[float, float, float]:
     """``colour`` as it shows through this skin. Blood under fair skin is lighter than under dark,
     where the same red laid on flat would look like powder."""
@@ -372,10 +395,12 @@ def flushes(spec: KeeperSpec) -> list[tuple]:
     head, k = head_of(spec.face), spec.head * spec.height
     at = lambda name, *shift: tuple(float(c) for c in spec.place(head.spot(name) + np.array(shift or (0, 0, 0)))[0])      # noqa: E731
     red, tired, dark = under(spec.skin, RED), under(spec.skin, (0.36, 0.145, 0.105)), under(spec.skin, (0.10, 0.035, 0.028), 0.5)
+    b = spec.blush
+    blood, wide = 1 + (0.75 if b > 0 else 0.85) * b, 1 + 0.20 * max(0.0, b)
     return [
-        (red, at("cheek", 0, 0, 0.004), (0.030 * k, 0.05, 0.022 * k), 0.45, 0.0),
-        (red, at("nose"), (0.018 * k, 0.026 * k, 0.018 * k), 0.50, 0.0),
-        (red, at("ear"), (0.03 * k, 0.05, 0.04 * k), 0.40, 0.0),
+        (red, at("cheek", 0, 0, 0.004), (0.030 * k * wide, 0.05, 0.022 * k * wide), 0.45 * blood, 0.0),
+        (red, at("nose"), (0.018 * k, 0.026 * k, 0.018 * k), 0.50 * blood, 0.0),
+        (red, at("ear"), (0.03 * k, 0.05, 0.04 * k), 0.40 * blood, 0.0),
         (tired, at("eye", 0, 0.012, 0), (0.024 * k, 0.05, 0.018 * k), 0.28, 0.3),
         (dark, at("nostril"), (0.0052 * k, 0.0075 * k, 0.0048 * k), 0.85, 0.35),
         *(_stubble(spec, at, k) if spec.wears.beard in ("stubble", "short", "chops") else ()),
@@ -388,6 +413,9 @@ def _stubble(spec: KeeperSpec, at, k: float) -> list[tuple]:
     much = 0.55 if spec.wears.beard == "stubble" else 0.40
     spots = [("jaw_corner", (0.030, 0.060, 0.030))] if spec.wears.beard == "chops" else [("chin", (0.036, 0.040, 0.026)), ("jaw_corner", (0.030, 0.052, 0.026)), ("nose_base", (0.026, 0.030, 0.012))]
     return [(grey, at(name), tuple(k * r for r in radii), much, 0.45) for name, radii in spots]
+
+
+INSIDE, TEETH = (0.060, 0.012, 0.012), (0.66, 0.60, 0.48)
 
 
 def lip_colour(spec: KeeperSpec) -> tuple[float, float, float]:
@@ -417,12 +445,12 @@ def keeper_materials(spec: KeeperSpec | None = None) -> dict:
     p.shade(p.remap(p.noise(30.0, detail=3.0), 0.90, 1.08))
     for colour, middle, radii, much, core in flushes(spec):
         p.tint(colour, p.spot(middle, radii, core=core), much)
-    age = float(spec.face.years)
-    brow = here("brow")
-    lines = p.both(p.spot((0.0, brow[1], brow[2] + 0.017 * k), (0.052 * k, 0.05 * k, 0.017 * k), core=0.5), p.wave(p.axis("z"), 1 / 0.0085 / k))
-    p.shade(0.72, p.math("MULTIPLY", lines, 0.6 * age))
-    crow = p.both(p.spot(here("crow", 0.004, 0, 0), (0.014 * k, 0.03 * k, 0.014 * k)), p.wave(p.axis("z"), 1 / 0.0062 / k))
-    p.shade(0.70, p.math("MULTIPLY", crow, 0.7 * age))
+    on = marks(spec)
+    creases = p.marks(on["crease"])
+    if len(on["freckle"]):
+        p.tint(freckle_colour(spec.skin), p.marks(on["freckle"]))
+    if creases is not None:
+        p.tint(crease_colour(spec.skin), creases, CREASE)
     p.shade(0.78, p.both(p.spot(at(*NECK), (0.12, 0.12, 0.07)), 1.0))
     for name, finger in fingers().items():
         for joint in finger["joints"][:2]:
@@ -432,14 +460,21 @@ def keeper_materials(spec: KeeperSpec | None = None) -> dict:
         nail = p.spot(at(*(tip - ARM * 0.006 + back * finger["radius"] * 0.85)), (0.0085, 0.0085, 0.0085), core=0.6)
         p.tint(under(spec.skin, (0.78, 0.50, 0.40), 0.35), nail, 0.75)
     p.roughness(p.remap(p.noise(80.0), 0.46, 0.60))
-    p.bump(p.math("ADD", p.math("MULTIPLY", lines, 0.6), p.math("MULTIPLY", crow, 0.5)), 0.5 * age, 0.0016)
+    if creases is not None:
+        p.bump(p.math("SUBTRACT", 1.0, creases), 0.50, 0.0005)
     p.bump(p.cells(300.0), 0.10, 0.0008)
     p.finish()
 
     # Lips: the skin's own colour, gone to blood; dark inside.
     p = canvas("lips", lip_colour(spec), 0.42)
     p.shade(p.remap(p.noise(150.0, stretch=(1.0, 1.0, 0.2), detail=2.0), 0.86, 1.10))
-    p.shade(0.10, p.step(p.along("station"), 0.80, 0.92))
+    p.finish()
+
+    # What shows when they part.
+    p = canvas("inside", INSIDE, 0.92)
+    p.finish()
+    p = canvas("teeth", TEETH, 0.30)
+    p.shade(0.62, p.step(p.wave(p.axis("x"), 1 / 0.0066 / k), 0.90, 1.0))
     p.finish()
 
     # What they wear, each part with its own paint.
@@ -527,15 +562,16 @@ def held(skeleton: Skeleton, pose, spec: KeeperSpec | None = None) -> tuple[np.n
 
 
 def keeper_spec(name: str = "Keeper") -> AssetSpec:
-    from modelgen.animations.keeper_clips import CLIPS
+    from modelgen.animations.keeper_clips import CLIPS, FACES
 
-    return AssetSpec(name, "character", clips=tuple(f"{name}_{clip}" for clip in CLIPS), sockets={"grip": tuple(fist())})
+    return AssetSpec(name, "character", clips=tuple(f"{name}_{clip}" for clip in (*CLIPS, *FACES)), sockets={"grip": tuple(fist())})
 
 
 def build_keeper(out: str | Path, spec: KeeperSpec | None = None, name: str = "Keeper", *, size: int = 1024, samples: int = 48,
                  levels: int = 2):
     """Lay out, paint, bake, rig, animate, export and check; returns a :class:`modelgen.ship.Shipped`."""
-    from modelgen.animations.keeper_clips import CLIPS
+    from modelgen.animations.keeper_clips import CLIPS, FACES
+    from modelgen.feeling import BONES
     from modelgen.ship import ship_character
 
     spec = spec or KeeperSpec()
@@ -544,5 +580,6 @@ def build_keeper(out: str | Path, spec: KeeperSpec | None = None, name: str = "K
     twins = [p for p in forms[0].grids if p.endswith(".L")] + [f.part for f in forms[0].faces if ".L" in f.part]
     # The clips are this figure's own: hips and feet are placed for these legs.
     clips = {f"{name}_{key}": (partial(pose, skeleton), seconds) for key, (pose, seconds) in CLIPS.items()}
+    clips |= {f"{name}_{key}": (partial(pose, skeleton), seconds, BONES) for key, (pose, seconds) in FACES.items()}         # a layer may only touch the face
     return ship_character(keeper_spec(name), forms, keeper_materials(spec), skeleton, clips, out, size=size, samples=samples,
-                          aside=twins, lit={"lids": 0.80, "eye": 0.45})
+                          aside=twins, lit={"lids": 0.80, "eye": 0.45, "teeth": 0.75})

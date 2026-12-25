@@ -86,7 +86,7 @@ def _paint(spec: AssetSpec, forms: list[Form], materials: dict, out: Path, *, si
 def ship_character(spec: AssetSpec, forms: list[Form], materials: dict, skeleton, clips: dict, out: str | Path, *,
                    size: int = 1024, samples: int = 48, occlusion: float = 0.6, aside=(), lit=None, blend: bool = True) -> Shipped:
     """Build, bake, rig, animate, export and check a skinned asset from its levels.
-    ``clips`` maps a name to ``(pose_at(phase), seconds)``. Parts ``aside`` share their
+    ``clips`` maps a name to ``(pose_at(phase), seconds)``, and the bones it keys if that isn't all of them. Parts ``aside`` share their
     twin's paint. ``lit`` maps a chart that moves (a lid) to the least baked light it keeps. Each level is a file of its own (the engine draws every skinned level
     it finds in one) and carries the clips itself."""
     from modelgen.animation import push_down
@@ -100,8 +100,8 @@ def ship_character(spec: AssetSpec, forms: list[Form], materials: dict, skeleton
     for level in levels:
         level.parent = arm
         level.modifiers.new("Armature", "ARMATURE").object = arm
-    for name, (pose_at, seconds) in clips.items():
-        push_down(arm, key_clip(arm, skeleton, name, pose_at, seconds=seconds))
+    for name, (pose_at, seconds, *only) in clips.items():
+        push_down(arm, key_clip(arm, skeleton, name, pose_at, seconds=seconds, bones=only[0] if only else None))
     show_pose(arm, skeleton, {})
     if blend:
         save_blend(out / f"{stem}.blend")

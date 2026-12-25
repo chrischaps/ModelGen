@@ -33,7 +33,7 @@ from modelgen.preview import Shot, contact_sheet, setup_studio  # noqa: E402
 from modelgen.recipe import Recipe  # noqa: E402
 from modelgen.scene import reset_scene  # noqa: E402
 
-CLAY = {"skin": (0.62, 0.36, 0.26), "lips": (0.50, 0.20, 0.16), "eye": (0.90, 0.90, 0.88),
+CLAY = {"skin": (0.62, 0.36, 0.26), "lips": (0.50, 0.20, 0.16), "eye": (0.90, 0.90, 0.88), "inside": (0.08, 0.02, 0.02), "teeth": (0.86, 0.82, 0.72),
         **{region: stuff.colour(K.KeeperSpec()) for region, stuff in STUFF.items()}}
 
 

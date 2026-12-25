@@ -10,10 +10,11 @@ import math
 
 import numpy as np
 
-from modelgen.parts.fit import Fit
+from modelgen.parts.fit import Fit, ease
 from modelgen.skin import hold
 
 SPAN = 82.0             # degrees round from the middle of the chin to in front of an ear
+LIP, END = (0.90, 0.70, 0.20, 0.0, 0.0), (0.0, 0.25, 0.75, 0.90, 0.80)      # how far a moustache, from the middle out, goes with the lip and with the mouth's corner
 
 
 def moustache(fit: Fit) -> None:
@@ -28,7 +29,9 @@ def moustache(fit: Fit) -> None:
         path = head.front(x * side, z, 0.35 * thick)
         path, r = (path, thick) if fit.detail == 0 else (path[::2], np.array([0.0070, 0.0095, 0.0020]))
         fit.form.tube(f"moustache{tag}", path, radius=r, sides=8 if fit.detail == 0 else 4, region="hair", up=(0, 0, 1), chart="moustache", density=1.4)
-        fit.fix(f"moustache{tag}")
+        ids = fit.form.grids[f"moustache{tag}"].ids
+        for ring, lip, end in zip(ids, *((LIP, END) if fit.detail == 0 else (LIP[::2], END[::2]))):
+            hold(fit.form, ring, {b: s for b, s in (("lip_up", lip), ("corner" + tag, end), ("head", 1 - lip - end)) if s > 1e-6})
 
 
 def _shell(fit: Fit, part: str, degrees, top, low, depth, *, rows, hang: float = 0.0, chart: str | None = None, gives=None) -> None:
@@ -53,9 +56,15 @@ def _shell(fit: Fit, part: str, degrees, top, low, depth, *, rows, hang: float =
     made = fit.form.grid(part, np.array([*grid, last]), region="hair", density=1.4, chart=chart or part)
     for i, ids in enumerate(made.ids):
         t = rows[min(i, len(rows) - 1)]
-        for v, f in zip(ids, front if gives is None else front * gives(turned)):
-            share = 0.85 * float(f) * min(1.0, t * 1.4)
-            hold(fit.form, [v], {"head": 1 - share, "jaw": share + 1e-6})
+        # Its top edge runs under the lip and round the corner of the mouth, and has to go where they go.
+        near = 1 - ease(t, 0.0, 0.45)
+        chin_ = np.maximum(min(1.0, t * 1.4), 1 - ease(turned, 12, 30))
+        for v, f, deg, side in zip(ids, front * chin_ if gives is None else front * chin_ * gives(turned), turned, np.sign(degrees)):
+            corner = 0.80 * float(near * math.exp(-(((deg - 24) / (12 if deg < 24 else 20)) ** 2)))
+            lip = 0.6 * float(near * (1 - ease(deg, 6, 20)))
+            jaw = 0.85 * float(f) * (1 - corner - lip)
+            shares = {"corner" + (".R" if side > 0 else ".L"): corner, "lip_low": lip, "jaw": jaw, "head": 1 - corner - lip - jaw}
+            hold(fit.form, [v], {b: s for b, s in shares.items() if s > 1e-3})
 
 
 def _full_depth(most: float, least: float):

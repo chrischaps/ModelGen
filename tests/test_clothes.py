@@ -106,7 +106,7 @@ class ClothesTests(unittest.TestCase):
                     self.assertEqual(form.problems(), [])
                     for v in {v for f in form.faces for v in f.verts}:
                         self.assertAlmostEqual(sum(form.weights[v].values()), 1.0, 5, form.part_of[v])
-                    self.assertLessEqual(set(form.regions) - {"skin", "lips", "eye"}, set(STUFF))
+                    self.assertLessEqual(set(form.regions) - {"skin", "lips", "eye", "inside", "teeth"}, set(STUFF))
                 triangles.append(form.triangles)
             self.assertLess(triangles[1], 0.35 * triangles[0], wears)
 

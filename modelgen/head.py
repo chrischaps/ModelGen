@@ -36,6 +36,8 @@ FORWARD_BY = 0.006                     # and how far the head sits ahead of the 
 # The holes, in rows and half-columns (0 the middle of the face, 16 the back).
 EYE_HOLE, MOUTH_HOLE, EAR_HOLE = ((8, 12), (4, 8)), ((16, 18), (0, 4)), ((10, 14), (10, 12))
 SIDE_AZIMUTH = np.radians([55.0, 78.0, 94.0, 109.0, 126.0, 144.0, 162.0, 180.0])       # columns 9 to 16
+# Places round the lips, as shares of half the mouth's width: from the right corner over the top.
+ACROSS = np.array([1.0, 0.93, 0.76, 0.52, 0.25, 0.0, -0.25, -0.52, -0.76, -0.93, -1.0, -0.93, -0.76, -0.52, -0.25, 0.0, 0.25, 0.52, 0.76, 0.93])
 
 
 def _soft(x, a, b):
@@ -555,7 +557,7 @@ class Head:
         """Six rings of 20 from the edge of the hole to inside the lips."""
         g = self.v.__getitem__
         edge = self._edge(self.MOUTH_EDGE)
-        across = np.array([1.0, 0.93, 0.76, 0.52, 0.25, 0.0, -0.25, -0.52, -0.76, -0.93, -1.0, -0.93, -0.76, -0.52, -0.25, 0.0, 0.25, 0.52, 0.76, 0.93])
+        across = ACROSS
         top = np.array([0, *[1] * 9, 0, *[-1] * 9])
         part, up, low = self._lip_lines(across)
         red = np.where(top > 0, up, -low)
@@ -573,9 +575,10 @@ class Head:
         size = np.where(top > 0, 0.0028 * (self.lip_up / 0.0076) ** 0.7, 0.0040 * (self.lip_low / 0.0090) ** 0.7)
         full = flat(x, part + 0.46 * red)
         full[:, 1] += size * plump + lead - 0.0003
-        meet = flat(x * 0.995, part + top * 0.00008)
-        meet[:, 1] += 0.0004 * plump + 0.6 * lead - 0.0014
-        inside = meet + np.stack([-0.06 * x, np.full(20, -0.0100), top * 0.0030], axis=1)
+        # Closed lips lap a little, the upper in front: lips that only touched would leave a bright thread of tooth between them.
+        meet = flat(x * 0.995, part - np.where(top > 0, 0.00035, np.where(top < 0, -0.00015, 0.0)) * plump)
+        meet[:, 1] += 0.0004 * plump + 0.6 * lead - 0.0014 - np.where(top < 0, 0.0005, 0.0) * plump
+        inside = meet + np.stack([-0.06 * x, np.full(20, -0.0160), top * 0.0045], axis=1)
         return np.array([edge, outside, border, full, meet, inside])
 
     def ear_rings(self) -> np.ndarray:
@@ -667,6 +670,14 @@ class Head:
             "chin": (0, self.chin_y, -self.long + 0.014), "under_chin": (0, self.chin_y - 0.02, -self.long), "jaw": (0, -0.006, -0.030),
             "jaw_corner": self.corner, "ear": (self.wide - 0.004, -0.018, self.ear_z),
         }
+        ahead = lambda px, pz: self.cast(np.array([[px, 0.08, pz]]), np.array([[0.0, 1.0, 0.0]]))[0]                    # noqa: E731
+        lips = {"corner": (4, 0), "lip_up": (3, 5), "lip_low": (3, 15)}                        # a ring of the mouth, and a place round it
+        if name in lips:
+            spots[name] = self.mouth_rings()[lips[name]]
+        elif name in ("apple", "apple_up"):                                                    # of the cheek, and which way it rises
+            spots[name] = ahead(1.26 * self.eye[0], 0.62 * self.nose_z + (0.012 if name == "apple_up" else 0.0))
+        elif name == "brow_up":
+            spots[name] = ahead(0.0420, self.brow_z + 0.018) + np.subtract(spots["brow"], ahead(0.0420, self.brow_z))
         return self.plan((self.right[i[name]] if name in i else np.asarray(spots[name], float)) * (side, 1, 1))[0]
 
     def front(self, x, z, offset=0.0) -> np.ndarray:
@@ -757,8 +768,19 @@ class Head:
         edge = [find(i, abs(c), 1 if c >= 0 else -1) for i, c in self.MOUTH_EDGE[::step]]
         rings = self.plan(mouth).reshape(mouth.shape)[slice(None) if detail == 0 else [0, 2, 3, 4, 5], ::step]
         first_red = 2 if detail == 0 else 1
-        lips = form.grid("mouth", rings, region=lambda i, j: "lips" if i >= first_red else "skin", wrap=True, first=edge, density=1.25 * density, flip=True)
-        form.disc("mouth_in", lips.ring(-1), region="lips", facing=(0, 1, 0), hard=False, density=0.4)
+        lips = form.grid("mouth", rings, region=lambda i, j: "inside" if i >= len(rings) - 2 else "lips" if i >= first_red else "skin", wrap=True, first=edge, density=1.25 * density, flip=True)
+        form.disc("mouth_in", lips.ring(-1), region="inside", facing=(0, 1, 0), hard=False, density=0.4)
+        if detail == 0:
+            form.grid("teeth", self.plan(self.teeth()).reshape(2, -1, 3), region="teeth", density=1.25 * density)
+
+    def teeth(self) -> np.ndarray:
+        """The upper row, as one strip behind the lip: out of sight until a mouth opens."""
+        lips = self.mouth_rings()[4, 10::-1]                                    # where they meet, from the left corner to the right
+        a = np.array([-1.16, -0.70, -0.34, 0.0, 0.34, 0.70, 1.16])               # past the corners, which a smile takes further apart
+        x = self.mouth_w * a
+        y = np.interp(x, lips[:, 0], lips[:, 1]) - np.where(np.abs(a) > 1, 0.0085, 0.0050)
+        # At the sides they stand higher, because a smile takes the lip up there.
+        return np.array([np.stack([x, y - back, self.mouth_z + z + more * a**2], axis=1) for back, z, more in ((0.0015, 0.0075, 0.0060), (0.0, -0.0026, 0.0030))])
 
     def _eyeball(self, form: Form, tag: str, side: int, detail: int, iris: str) -> None:
         rings, sides = (6, 12) if detail == 0 else (3, 8)
@@ -801,10 +823,39 @@ class Head:
         line = hinge[1] + (q[:, 1] - hinge[0]) * along[1] / along[0]
         return _soft(line - q[:, 2], -0.004, 0.014) * _soft(q[:, 1], -0.004, 0.034) * (1 - _soft(-self.long - q[:, 2], 0.004, 0.030))
 
+    def feeling_shares(self, p) -> dict[str, np.ndarray]:
+        """How much of the plan's points goes with each joint a feeling moves, from their place alone; what is
+        left over goes on with the skull and the jaw. A mouth's corner takes the cheek beside it along, a brow
+        takes the forehead, and none of them takes the nose, the ears or what is under a hat."""
+        x, y, z = (np.asarray(p, float).reshape(-1, 3) - (0, FORWARD_BY, CHIN + self.long)).T
+        W, M, front = self.mouth_w, self.mouth_z, _soft(y, 0.020, 0.050)
+        a, out, up = np.abs(x), {}, z - M
+        # The corner: at its fullest where the lips meet, and with a crease there, as there is in life.
+        far = np.hypot((a - W) / np.where(a > W, 0.027, 1.05 * W), up / np.where(up > 0, 0.70 * (self.nose_z - M) + 0.011, 0.023))
+        corner = np.where(a > W, 1 - _soft(far, 0.04, 1.0), np.clip(1 - far, 0, 1) ** 1.4) * front
+        lip = np.clip(1 - (a / (1.25 * W)) ** 2, 0, 1) * front
+        above = lip * np.where(up >= 0, 1 - _soft(up, 0.25 * (self.nose_z - M), 0.95 * (self.nose_z - M)), 0)
+        below = lip * np.where(up < 0, 1 - _soft(-up, 0.35 * (M - self.crease_z), 1.35 * (M - self.crease_z)), 0)
+        cheek = 1 - _soft(np.sqrt(((a - 0.041) / 0.024) ** 2 + ((z - 0.62 * self.nose_z) / 0.021) ** 2), 0.10, 1.0)
+        cheek = cheek * _soft(a, self.wing[0] + 0.003, self.wing[0] + 0.016) * front
+        over = z - self.brow_z
+        brow = np.where(over > 0, 1 - _soft(over, 0.004, 0.024), 1 - _soft(-over, 0.003, 0.012)) * (1 - _soft(a, 0.050, 0.066)) * (0.35 + 0.65 * _soft(a, 0.003, 0.017)) * front
+        for tag, side in ((".R", _soft(x, -0.007, 0.007)), (".L", _soft(-x, -0.007, 0.007))):
+            out |= {"corner" + tag: corner * side, "cheek" + tag: cheek * side, "brow" + tag: brow * side}
+        out["lip_up"], out["lip_low"] = above * (1 - corner), below * (1 - corner)
+        full = np.maximum(1.0, sum(out.values()))
+        return {k: v / full for k, v in out.items()}
+
     def weigh(self, form: Form, detail: int = 0, first_row: int = 0) -> None:
-        """Weights for everything :meth:`lay` and :meth:`brows` made: chest, neck, head, jaw, eye, lids, brow.
-        They are measured once, on the plain head, and are the same for everybody."""
+        """Weights for everything :meth:`lay` and :meth:`brows` made: chest, neck, head, jaw, eye, lids, brow,
+        cheeks and lips. They are measured once, on the plain head, and are the same for everybody."""
         from modelgen.skin import hold
+
+        def felt(at, base: dict, much: float = 1.0) -> dict:
+            """``base`` with what a feeling moves at the plan's point ``at`` laid over it."""
+            shares = {b: much * float(s[0]) for b, s in plain.feeling_shares(at).items()}
+            rest = 1 - sum(shares.values())
+            return {b: float(x) for b, x in ({b: x * rest for b, x in base.items()} | shares).items() if x > 1e-3}
 
         step = 1 + detail
         plain = plain_head()
@@ -820,29 +871,41 @@ class Head:
             for v, at, s in zip(ring, skin[row, ::step], plain.jaw_share(skin[row, ::step])):
                 back = 0.35 * _soft(-(at[1] - FORWARD_BY), 0.02, 0.06) if row >= 20 else 0.0                    # the nape gives a little
                 w = {"head": 1 - s - back, "jaw": s, "neck": back}
-                hold(form, [v], {b: float(x) for b, x in w.items() if x > 1e-3})
+                hold(form, [v], felt(at, w))
         for tag in (".R", ".L"):
             lids = form.grids[f"lids{tag}"]
             n = lids.ids.shape[1]
             turn = np.sin(math.pi - np.arange(n) * math.tau / n)
             depth = [0.0, 0.0, 0.55, 1.0, 1.0, 1.0] if detail == 0 else [0.0, 0.55, 1.0, 1.0]
+            socket = plain.plan(plain.eye_rings()[0] * (1 if tag == ".R" else -1, 1, 1))[::step]
             for k, ring in enumerate(lids.ids[1:], 1):
-                for v, s in zip(ring, turn):
+                for v, s, at in zip(ring, turn, socket):
                     share = float(depth[k] * abs(s) ** 0.6)       # as the opening narrows, so that a blink meets all along
                     lid = "lid" if s > 0 else "lid_low"
-                    hold(form, [v], {b: x for b, x in ((lid + tag, share), ("head", 1 - share)) if x > 1e-3})
+                    held = felt(at, {"head": 1.0}, 0.75 if detail == 0 and k == 1 else 0.0)      # the soft skin over the lid hangs from the brow
+                    hold(form, [v], {b: x for b, x in ({b: x * (1 - share) for b, x in held.items()} | {lid + tag: share}).items() if x > 1e-3})
             hold(form, form.grids[f"eye{tag}"].ids.ravel(), {f"eye{tag}": 1})
             hold(form, form.grids[f"ear{tag}"].ids[1:].ravel(), {"head": 1})
             if f"brow{tag}" in form.grids:
                 hold(form, form.grids[f"brow{tag}"].ids.ravel(), {f"brow{tag}": 1})
+        if "teeth" in form.grids:
+            hold(form, form.grids["teeth"].ids.ravel(), {"head": 1})
+            for end, tag in ((0, ".L"), (-1, ".R")):              # nobody sees the ends, and they go where the cheek goes, or an "oh" would leave them outside it
+                hold(form, form.grids["teeth"].ids[:, end], {"head": 0.25, f"corner{tag}": 0.75})
         mouth = form.grids["mouth"]
         n = mouth.ids.shape[1]
         lower = np.array([0.5 if k in (0, n // 2) else float(k > n // 2) for k in range(n)])
         near = [0.35, 0.8, 1.0, 1.0, 1.0] if detail == 0 else [0.8, 1.0, 1.0, 1.0]
         for much, ring, at in zip(near, mouth.ids[1:], lips[1:]):
             here = plain.jaw_share(at)
-            for v, s in zip(ring, here + (lower - here) * much):
-                hold(form, [v], {b: float(x) for b, x in (("head", 1 - s), ("jaw", s)) if x > 1e-3})
+            for k, (v, s) in enumerate(zip(ring, here + (lower - here) * much)):
+                w = {b: x * (1 - much) for b, x in felt(at[k], {"head": 1 - s, "jaw": s}).items()}
+                a = abs(float(ACROSS[k * step]))                              # between a bow drawn from its ends, for a smile, and a ring, for an "oh"
+                end = 0.5 * a**1.7 + 0.5 * (1 - math.sqrt(1 - a * a))
+                lips_own = {"corner" + (".R" if ACROSS[k * step] > 0 else ".L"): much * end, "lip_low" if lower[k] > 0.5 else "lip_up": much * (1 - end)}
+                for b, x in lips_own.items():
+                    w[b] = w.get(b, 0.0) + x
+                hold(form, [v], {b: float(x) for b, x in w.items() if x > 1e-3})
 
 
 @lru_cache(maxsize=64)

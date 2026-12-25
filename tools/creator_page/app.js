@@ -10,7 +10,7 @@ const SAY = {
   rugged: 'Ruggedness', softness: 'Softness', cartoon: 'Style', uneven: 'Unevenness', eye_open: 'Opening', eye_round: 'Shape', lid_heavy: 'Upper lid', eye_bags: 'Bags', nose_out: 'Projection', nose_hump: 'Line',
   cheekbone_out: 'Cheekbones', cheek_full: 'Fullness', cheek_fold: 'Smile lines', mouth_out: 'Forward', mouth_height: 'Place', cupid_bow: 'Upper lip line', mouth_corners: 'Corners', overbite: 'Bite',
   jaw_drop: 'Corner', jaw_edge: 'Edge', chin_out: 'Chin forward', chin_cleft: 'Cleft', ear_out: 'Stand off', ear_point: 'Tip', neck_apple: 'Adam’s apple', brow_ridge: 'Ridge',
-  head: 'Head size', legs: 'Leg length', girth: 'Girth', cap: 'Hat colour', hair: 'Hair colour', iris: 'Eyes', haircut: 'Hair', brows: 'Eyebrows', brow_thick: 'Thickness', brow_spacing: 'Gap',
+  skin: 'Tone', head: 'Head size', legs: 'Leg length', girth: 'Girth', cap: 'Hat colour', hair: 'Hair colour', iris: 'Eyes', haircut: 'Hair', brows: 'Eyebrows', brow_thick: 'Thickness', brow_spacing: 'Gap',
   over: 'Over it', bottom: 'Legs', shoes: 'Feet', sweater: 'Colour of the top', coat: 'Colour of what goes over it', trousers: 'Colour of the legs', boots: 'Colour of the shoes', limbs: 'Arms and legs',
 };
 const ALONE = { brow: 'brow', eyes: 'eye', nose: 'nose', cheeks: 'cheek', mouth: 'mouth', jaw: 'jaw', ears: 'ear', neck: 'neck' };
@@ -60,7 +60,7 @@ const trouble = (e) => { if (e instanceof No) tell(e.message, [['OK', () => {}]]
 
 // --- the recipe -------------------------------------------------------------------------------------
 
-const table = (n) => (controls[n] && controls[n].group !== 'body' ? 'face' : 'body');
+const table = (n) => (['body', 'skin'].includes(controls[n]?.group) ? controls[n].group : 'face');
 const value = (n) => recipe[table(n)][n] ?? controls[n].rest;
 const colour = (n) => recipe.colours[n] ?? begin.colours[n];
 const worn = (kind) => recipe.wears[kind] ?? begin.wears[kind];
@@ -107,21 +107,29 @@ function felt(dress) {
   });
 }
 
+/** What was sent of one person, out of several. */
+const theirs = (a, i = '') => Object.fromEntries(['points', 'still', 'marks', 'paint', 'blink'].map((k) => [k, a[k + i]]));
 async function seat(a) {
   const p = await plan(a.head.dress);
-  if (stage.sitter?.plan !== p) { const old = stage.sitter, s = new Sitter(stage, p); s.give(a.points, a.paint, a.blink, a.head.spots, true); stage.sitter = s; old?.drop(); felt(p.dress).catch(trouble); }
-  else stage.sitter.give(a.points, a.paint, a.blink, a.head.spots);
+  if (stage.sitter?.plan !== p) { const old = stage.sitter, s = new Sitter(stage, p); s.give(theirs(a), a.head.spots, true); stage.sitter = s; old?.drop(); felt(p.dress).catch(trouble); }
+  else stage.sitter.give(theirs(a), a.head.spots);
   stage.iris = light(colour('iris')); stage.stripe = light(colour('sweater'));
 }
 
-let asking = false, wanted = false;
+let asking = false, wanted = false, feeling = '';
+/** A face put on to see how it suits them. It is a way of looking, like clay, and no part of who they are. */
+function feels(how, now = true) {
+  if (how === feeling) return;
+  feeling = how; for (const b of $('feelings').children) b.setAttribute('aria-pressed', b.dataset.feeling === how);
+  if (now) shape();
+}
 async function shape() {
   wanted = true; if (asking) return;
   asking = true;
   try {
     while (wanted) {
       wanted = false;
-      const a = await ask('shape', { recipe, bare });
+      const a = await ask('shape', { recipe, bare, feeling });
       if (!pulling?.moved) await seat(a);
     }
   } catch (e) { trouble(e); } finally { asking = false; }
@@ -228,13 +236,13 @@ async function tryOn() {
 const tint = (s, r) => { s.iris = light(r.colours.iris ?? begin.colours.iris); s.stripe = light(r.colours.sweater ?? begin.colours.sweater); };
 async function seated(a, k, r) {
   const s = new Sitter(stage, await plan(a.head.dress[k]));
-  s.give(a['points' + k], a['paint' + k], a['blink' + k], a.head.spots[k], true); tint(s, r);
+  s.give(theirs(a, k), a.head.spots[k], true); tint(s, r);
   return s;
 }
 
 const inWears = (clothes) => Object.keys(begin.shelf).filter((kind) => begin.clothes.includes(kind) === clothes).flatMap((kind) => (WORN_COLOURS[kind] ? [kind, WORN_COLOURS[kind]] : [kind]));
-const inTab = (t) => (t === 'body' ? begin.body.map((c) => c.name) : inShop(t) ? inWears(t === 'clothes') : t === 'colours' ? Object.keys(begin.colours).filter((n) => !Object.values(WORN_COLOURS).includes(n)) : begin.controls.filter((c) => c.group === t).map((c) => c.name));
-const tabs = () => [...begin.groups, 'wears', 'clothes', 'body', 'colours'];
+const inTab = (t) => (t === 'body' ? begin.body.map((c) => c.name) : t === 'skin' ? ['skin', ...begin.skin.map((c) => c.name)] : inShop(t) ? inWears(t === 'clothes') : t === 'colours' ? Object.keys(begin.colours).filter((n) => n !== 'skin' && !Object.values(WORN_COLOURS).includes(n)) : begin.controls.filter((c) => c.group === t).map((c) => c.name));
+const tabs = () => [...begin.groups, 'skin', 'wears', 'clothes', 'body', 'colours'];
 function open(t, look = true) {
   tab = t; glow(null);
   for (const n of Object.keys(rows)) if (!begin.broad.includes(n)) delete rows[n];
@@ -249,7 +257,7 @@ function open(t, look = true) {
 function marks() {
   for (const b of $('tabs').children) {
     const mine = inTab(b.dataset.tab);
-    b.classList.toggle('moved', mine.some((n) => n in recipe.face || n in recipe.body || n in recipe.wears || n in recipe.colours)); b.classList.toggle('shut', mine.every(locked));
+    b.classList.toggle('moved', mine.some((n) => n in recipe.face || n in recipe.body || n in recipe.skin || n in recipe.wears || n in recipe.colours)); b.classList.toggle('shut', mine.every(locked));
   }
   const all = $('fine').querySelector('.all'); if (all) all.textContent = inTab(tab).every(locked) ? 'Unlock all of these' : 'Lock all of these';
   $('undo').disabled = at <= 0; $('redo').disabled = at >= past.length - 1;
@@ -303,8 +311,8 @@ function hands(canvas) {
     if (nine) { turning = { ...from, yaw: stage.want.yaw, pitch: stage.want.pitch, cell: cell(e) }; return; }
     const hit = e.button === 0 && !e.shiftKey ? stage.under(e.clientX, e.clientY) : null;
     if (hit?.point != null) {
-      const between = stage.sitter.spots.between;
-      pulling = { point: hit.point, rel: sub(hit.where, between), slip: sub(hit.where, stage.onGlass(e.clientX, e.clientY, hit.where)), from, facing: stage.cam.f.map((v) => -v) };
+      const between = stage.sitter.spots.between, where = feeling ? [0, 1, 2].map((q) => stage.sitter.still[hit.point * 3 + q]) : hit.where;      // what is shaped is the face at rest
+      pulling = { point: hit.point, rel: sub(where, between), slip: sub(where, stage.onGlass(e.clientX, e.clientY, where)), from, facing: stage.cam.f.map((v) => -v) };
       canvas.classList.add('holding');
     } else turning = { ...from, yaw: stage.want.yaw, pitch: stage.want.pitch };
   };
@@ -316,7 +324,7 @@ function hands(canvas) {
     }
     if (pulling) {
       const p = pulling; if (p.done || (!p.moved && Math.hypot(e.clientX - p.from.x, e.clientY - p.from.y) < 4)) return;
-      if (!p.moved) { p.moved = true; stage.quick = 20; glow(null); $('hint').hidden = true; remember('creator-hint', '1'); }
+      if (!p.moved) { p.moved = true; feels('', false); stage.quick = 20; glow(null); $('hint').hidden = true; remember('creator-hint', '1'); }
       const between = stage.sitter.spots.between, there = add(stage.onGlass(e.clientX, e.clientY, add(between, p.rel)), p.slip);
       p.to = sub(there, between); p.fresh = true; stage.looking = there;
       const r = $('stage').getBoundingClientRect(), box = $('holding'); box.style.left = e.clientX - r.left + 18 + 'px'; box.style.top = e.clientY - r.top + 14 + 'px';
@@ -357,7 +365,7 @@ async function family() {
   try {
     const a = await ask('like', { recipe, bare, wild: +$('wild').value, seed: seed() }), p = await plan(a.head.dress);
     if (nine !== mine) return;
-    a.head.recipes.forEach((r, i) => { const s = mine.people[i] ||= new Sitter(stage, p); s.give(a['points' + i], a['paint' + i], a['blink' + i], a.head.spots[i]); tint(s, r); });
+    a.head.recipes.forEach((r, i) => { const s = mine.people[i] ||= new Sitter(stage, p); s.give(theirs(a, i), a.head.spots[i]); tint(s, r); });
     mine.recipes = a.head.recipes; stage.nine = mine.people;
   } catch (e) { leave(); trouble(e); } finally { $('family').removeAttribute('aria-busy'); }
 }
@@ -391,7 +399,7 @@ const PAINT = { skin: 'Skin', hair: 'Hair', iris: 'Eyes', cap: 'Hat', sweater: '
 /** What was done with one control, in the words at its own two ends, and how far it went (0..1). */
 function phrase(n, was) {
   if (n in begin.shelf) return [worn(n) === 'none' && NOTHING[n] || begin.shelf[n][worn(n)].toLowerCase() + ({ brows: worn(n) === 'awnings' ? ' for eyebrows' : ' eyebrows', glasses: ' glasses' }[n] || (n === 'beard' && worn(n) === 'chin' ? ' beard' : '')), 0];
-  const c = controls[n], v = value(n), b = was ? was[table(n)][n] ?? c.rest : c.rest, far = (x) => (x >= c.rest ? (x - c.rest) / (c.high - c.rest || 1) : (c.rest - x) / (c.rest - c.low || 1));
+  const c = controls[n], v = value(n), b = was ? was[table(n)]?.[n] ?? c.rest : c.rest, far = (x) => (x >= c.rest ? (x - c.rest) / (c.high - c.rest || 1) : (c.rest - x) / (c.rest - c.low || 1));
   if (n === 'age') return [String(Math.round(v)), 0];
   const end = (x) => { const w = x > c.rest ? c.more : c.less; return w === 'none' ? 'no ' + label(n).toLowerCase() : w; }, gist = (x) => end(x).split(', ').pop();      // "outer ends up, stern" is less stern
   if (Math.abs(v - c.rest) < 0.02) return ['no longer ' + gist(b), 0];
@@ -453,7 +461,7 @@ function hush() { if (!thinking) return; thinking = null; hushing = ask('hush').
 async function say(words, who = null) {
   if (!words.trim()) { $('asked').focus(); return; }
   hush(); const mine = thinking = { words, model: $('model').value, effort: $('effort').value }, asked = structuredClone(recipe), before = asked, had = key, typed = named && recipe.name;
-  const last = talk && { asked: talk.words, ...(talk.who === 'same' ? { before: Object.fromEntries(talk.chosen.map((n) => [n, talk.before.wears[n] ?? talk.before.colours[n] ?? talk.before.face[n] ?? talk.before.body[n] ?? controls[n]?.rest ?? begin.wears[n] ?? begin.colours[n]])) } : {}) };
+  const last = talk && { asked: talk.words, ...(talk.who === 'same' ? { before: Object.fromEntries(talk.chosen.map((n) => [n, talk.before.wears[n] ?? talk.before.colours[n] ?? talk.before.face[n] ?? talk.before.body[n] ?? talk.before.skin?.[n] ?? controls[n]?.rest ?? begin.wears[n] ?? begin.colours[n]])) } : {}) };
   tell(); told(); setTimeout(() => { if (thinking === mine) { mine.slow = true; told(); } }, 14000);
   try {
     await hushing; if (thinking !== mine) return;         // or the last one's stop would stop this
@@ -516,7 +524,7 @@ function dusk(on) { document.documentElement.dataset.light = stage.light = on ? 
 
 async function main() {
   begin = await ask('start');
-  for (const c of [...begin.controls, ...begin.body]) controls[c.name] = c;
+  for (const c of [...begin.controls, ...begin.body, ...begin.skin]) controls[c.name] = c;
   stage = new Stage($('view')); window.stage = stage;
   recipe = begin.first;
   try { const draft = JSON.parse(remembered('creator')); if (draft?.recipe) { ({ recipe } = await ask('check', { recipe: draft.recipe })); key = draft.key ?? null; talk = draft.talk ?? null; } } catch { /* nobody was left unfinished */ }
@@ -530,6 +538,7 @@ async function main() {
   $('bare').onclick = () => { bare = !bare; $('bare').setAttribute('aria-pressed', bare); shape(); };
   $('clay').onclick = () => { stage.clay = !stage.clay; $('clay').setAttribute('aria-pressed', stage.clay); };
   $('dusk').onclick = () => { dusk(stage.light !== 'dusk'); remember('creator-light', stage.light); };
+  $('feelings').append(...['', ...begin.feelings].map((f) => { const b = make('button', { textContent: f ? f[0].toUpperCase() + f.slice(1) : 'At rest', onclick: () => feels(f) }); b.dataset.feeling = f; b.setAttribute('aria-pressed', !f); return b; }));
   $('stranger').onclick = async () => { try { become((await ask('somebody', { recipe, seed: seed() })).recipe); } catch (e) { trouble(e); } };
   $('more').onclick = $('again').onclick = $('wild').onchange = family; $('stay').onclick = leave;
   $('undo').onclick = () => go(-1); $('redo').onclick = () => go(1); $('save').onclick = () => save(); $('build').onclick = () => save(true);

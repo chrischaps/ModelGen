@@ -1,6 +1,8 @@
 """The keeper: one plan, several people, through their range of motion."""
 
+import json
 import math
+import struct
 import tempfile
 import unittest
 from dataclasses import replace
@@ -9,8 +11,9 @@ from pathlib import Path
 import numpy as np
 
 from modelgen.acting import HANG, arm, range_of_motion, stand
-from modelgen.animations.keeper_clips import CLIPS, STANCE, stride, walk
+from modelgen.animations.keeper_clips import CLIPS, FACES, STANCE, stride, walk
 from modelgen.asset import BUDGETS
+from modelgen.feeling import BONES
 from modelgen.flex import FAR, Limits, flex
 from modelgen.form import Form
 from modelgen.generators.keeper import PRESETS, build_keeper, keeper_form, keeper_skeleton
@@ -153,6 +156,13 @@ class MotionTests(unittest.TestCase):
             self.assertLess(passing, 12.0, f"{name} walks in a crouch")
 
 
+def moved_by(file: Path) -> dict[str, set[str]]:
+    """The bones each clip of an exported file has keys for."""
+    data = Path(file).read_bytes()
+    gltf = json.loads(data[20: 20 + struct.unpack_from("<I", data, 12)[0]])
+    return {a["name"]: {gltf["nodes"][c["target"]["node"]]["name"] for c in a["channels"]} for a in gltf["animations"]}
+
+
 class ShipTests(unittest.TestCase):
     def test_ships_within_budget(self):
         reset_scene()
@@ -162,7 +172,13 @@ class ShipTests(unittest.TestCase):
             left = [p for r in made.reports for p in r.problems if "texels a metre" not in p]
             self.assertEqual(left, [])
             self.assertEqual(len(made.files), 2)
-            self.assertEqual(set(made.report.animations), {f"{made.spec.name}_{c}" for c in CLIPS})
+            self.assertEqual(set(made.report.animations), {f"{made.spec.name}_{c}" for c in (*CLIPS, *FACES)})
+            for file in made.files:                                                      # a face is laid over a walk, so in the file too it must leave the rest alone
+                keyed = moved_by(file)
+                for face in FACES:
+                    self.assertLessEqual(keyed[f"Boy_{face}"], set(BONES), face)
+                    self.assertGreater(len(keyed[f"Boy_{face}"]), 8, face)
+                self.assertGreater(len(keyed["Boy_WalkCycle"] - set(BONES)), 20)
             self.assertLessEqual(made.report.bones, BUDGETS["character"].bones)
 
 

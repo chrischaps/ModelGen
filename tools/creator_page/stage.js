@@ -1,29 +1,46 @@
 // The stage: whoever is sitting, lit like a studio, and a camera that goes round them.
 // Raw WebGL 2, so the page needs nothing from the network. The figure faces +Y and up is +Z.
 
+const SIDE = 32, DEEP = 12;         // squares across a face, and how many marks any one of them can hold
+
 const V = `#version 300 es
-in vec3 pos; in vec3 nor; in vec4 paint; in float region; in float glow;
+in vec3 pos; in vec3 nor; in vec4 paint; in float region; in float glow; in vec3 rest;
 uniform mat4 seen, lit;
-out vec3 at; out vec3 n; out vec4 colour; out vec4 inLight; out float lift; flat out int part;
+out vec3 at; out vec3 n; out vec3 still; out vec4 colour; out vec4 inLight; out float lift; flat out int part;
 void main() {
-  at = pos; n = nor; colour = paint; lift = glow; part = int(region + 0.5);
+  at = pos; n = nor; still = rest; colour = paint; lift = glow; part = int(region + 0.5);
   inLight = lit * vec4(pos + nor * 0.0016, 1.0);
   gl_Position = seen * vec4(pos, 1.0);
 }`;
 
 const F = `#version 300 es
-precision highp float; precision highp int; precision highp sampler2DShadow;
-in vec3 at; in vec3 n; in vec4 colour; in vec4 inLight; in float lift; flat in int part;
+precision highp float; precision highp int; precision highp sampler2DShadow; precision highp sampler2D; precision highp usampler2D;
+in vec3 at; in vec3 n; in vec3 still; in vec4 colour; in vec4 inLight; in float lift; flat in int part;
 uniform sampler2DShadow dark;
 uniform vec3 eye, keyWay, keyLight, fillWay, fillLight, rimWay, rimLight, sky, ground, accent, iris, stripe;
 uniform vec3 balls[2]; uniform vec3 gaze; uniform float ball, clay, soft;
-uniform int kind[24];              // what each region is made of: 0 cloth, 1 skin, 2 eye, 3 hair, 4 rubber, 5 lips, 6 metal and polish, 7 curls, 8 stripes
+uniform sampler2D marks; uniform usampler2D cells; uniform vec4 area; uniform vec3 freckle, crease;
+uniform int kind[24];              // what each region is made of: 0 cloth, 1 skin, 2 eye, 3 hair, 4 rubber, 5 lips, 6 metal and polish, 7 curls, 8 stripes, 9 the inside of a mouth, 10 teeth
 out vec4 seenAs;
 vec3 light(vec3 c) { return pow(c, vec3(2.2)); }
 float hash(vec2 p) { return fract(sin(dot(p, vec2(41.7, 289.3))) * 43758.5); }
 float strand(float turn, float along) {          // hair runs down from the crown: noise round the head, drawn out along it
   vec2 p = vec2(turn, along), i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+}
+/** How much freckle there is here and how much crease: the marks modelgen.complexion lists, found by the square of the face they are in. */
+vec2 marked(vec3 p) {
+  vec2 sum = vec2(0.0), g = (p.xz - area.xy) * area.zw;
+  float px = 0.6 * length(fwidth(p));
+  if (min(g.x, g.y) < 0.0 || max(g.x, g.y) >= ${SIDE}.0) return sum;
+  for (int i = 0; i < ${DEEP}; i++) {
+    int m = int(texelFetch(cells, ivec2(int(g.x) * ${DEEP} + i, int(g.y)), 0).r) - 1; if (m < 0) break;
+    vec4 a = texelFetch(marks, ivec2(0, m), 0), b = texelFetch(marks, ivec2(1, m), 0);
+    vec3 along = b.xyz - a.xyz, off = p - a.xyz;
+    float r = max(a.w, px), t = clamp((1.45 - length(off - along * clamp(dot(off, along) / max(dot(along, along), 1e-12), 0.0, 1.0)) / r) / 0.95, 0.0, 1.0), much = abs(b.w) * a.w / r * t * t * (3.0 - 2.0 * t);
+    if (b.w > 0.0) sum.x = max(sum.x, much); else sum.y = max(sum.y, much);
+  }
+  return sum;
 }
 float shade() {
   vec3 p = inLight.xyz / inLight.w * 0.5 + 0.5;
@@ -40,9 +57,14 @@ void main() {
   vec3 N = normalize(n), E = normalize(eye - at), base = light(colour.rgb);
   float open = colour.a, gloss = 0.05, tight = 12.0, inner = made == 1 || made == 5 ? 1.0 : 0.0;
   if (clay > 0.5) {
-    base = made == 2 ? vec3(0.60) : made == 3 || made == 7 ? vec3(0.27, 0.262, 0.255) : made == 1 ? vec3(0.47, 0.44, 0.415) : made == 5 ? vec3(0.43, 0.40, 0.375) : vec3(0.36, 0.345, 0.33);
+    base = made == 2 ? vec3(0.60) : made == 3 || made == 7 ? vec3(0.27, 0.262, 0.255) : made == 1 ? vec3(0.47, 0.44, 0.415) : made == 5 ? vec3(0.43, 0.40, 0.375) : made == 9 ? vec3(0.05, 0.045, 0.04) : made == 10 ? vec3(0.62, 0.60, 0.57) : vec3(0.36, 0.345, 0.33);
     inner = 0.0; gloss = 0.06; tight = 16.0;
-  } else if (made == 1) { gloss = 0.10; tight = 22.0; }
+  } else if (made == 1) {
+    gloss = 0.10; tight = 22.0;
+    vec2 m = marked(still); base = mix(mix(base, freckle, m.x), crease, m.y);
+  }
+  else if (made == 9) { gloss = 0.0; }
+  else if (made == 10) { gloss = 0.22; tight = 50.0; }
   else if (made == 5) { gloss = 0.16; tight = 34.0; }
   else if (made == 4) { gloss = 0.22; tight = 30.0; }
   else if (made == 6) { gloss = 0.55; tight = 60.0; }
@@ -129,7 +151,7 @@ const LIGHTS = {
   day: { key: [-0.75, 0.80, 0.95], keyLight: [1.02, 0.95, 0.85], fill: [0.9, 0.6, 0.1], fillLight: [0.13, 0.16, 0.20], rim: [0.55, -0.85, 0.5], rimLight: [0.9, 1.0, 1.1], sky: [0.20, 0.24, 0.29], ground: [0.13, 0.11, 0.09], floor: 0.34 },
   dusk: { key: [-0.80, 0.85, 0.12], keyLight: [1.15, 0.66, 0.31], fill: [0.9, 0.3, 0.5], fillLight: [0.04, 0.07, 0.14], rim: [0.6, -0.8, 0.6], rimLight: [0.5, 0.8, 1.5], sky: [0.05, 0.075, 0.14], ground: [0.07, 0.045, 0.03], floor: 0.55 },
 };
-const MADE = { cloth: 0, skin: 1, eye: 2, hair: 3, rubber: 4, lips: 5, metal: 6, curls: 7, stripes: 8 };
+const MADE = { cloth: 0, skin: 1, eye: 2, hair: 3, rubber: 4, lips: 5, metal: 6, curls: 7, stripes: 8, inside: 9, teeth: 10 };
 
 // For a picture of what somebody has on: how high to look and from how far, as shares of the way up to the chin.
 const CLOTHES = { top: [0.71, 1.62], over: [0.62, 2.10], bottom: [0.36, 1.85], shoes: [0.12, 0.86] };
@@ -164,15 +186,42 @@ export class Sitter {
     given('pos', 0, 3, this.pos, gl.DYNAMIC_DRAW); given('nor', 1, 3, this.nor, gl.DYNAMIC_DRAW);
     given('paint', 2, 4, new Uint8Array(n * 4), gl.DYNAMIC_DRAW, gl.UNSIGNED_BYTE, true);
     given('region', 3, 1, plan.regionOf, gl.STATIC_DRAW); given('glow', 4, 1, this.glow, gl.DYNAMIC_DRAW);
+    given('rest', 5, 3, new Float32Array(n * 3), gl.DYNAMIC_DRAW);
+    this.marks = gl.createTexture(); this.cells = gl.createTexture(); this.area = [0, 0, 0, 0];
     this.index = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.index);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, plan.triangles, gl.STATIC_DRAW);
     gl.bindVertexArray(null);
   }
-  give(points, paint, blink, spots, snap = false) {
-    this.goal = points; this.blink = blink; this.goalSpots = spots; this.moving = true;
+  give({ points, still, marks, paint, blink }, spots, snap = false) {
+    this.goal = points; this.still = still; this.blink = blink; this.goalSpots = spots; this.moving = true;
     if (snap || !this.now) { this.now = Float32Array.from(points); this.spots = structuredClone(spots); }
     const gl = this.stage.gl;
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buffers.paint); gl.bufferSubData(gl.ARRAY_BUFFER, 0, paint);
+    const { vertex } = this.plan, rest = new Float32Array(vertex.length * 3);
+    for (let i = 0; i < vertex.length; i++) for (let q = 0; q < 3; q++) rest[i * 3 + q] = still[vertex[i] * 3 + q];
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.buffers.rest); gl.bufferSubData(gl.ARRAY_BUFFER, 0, rest);
+    this.mark(marks);
+  }
+  /** Freckles and creases, eight numbers each: one end, the other, thickness, strength. Sorted into the squares of the face they touch, so that a pixel asks only a few. */
+  mark(all) {
+    const n = all.length / 8, list = new Float32Array(Math.max(1, n) * 8), cells = new Uint8Array(SIDE * SIDE * DEEP);
+    let [x0, z0, x1, z1] = [Infinity, Infinity, -Infinity, -Infinity];
+    const spans = Array.from({ length: n }, (_, i) => {
+      const m = all.subarray(i * 8, i * 8 + 8), r = 1.6 * m[6] + 0.0004, s = [Math.min(m[0], m[3]) - r, Math.min(m[2], m[5]) - r, Math.max(m[0], m[3]) + r, Math.max(m[2], m[5]) + r];
+      list.set([m[0], m[1], m[2], m[6], m[3], m[4], m[5], m[7]], i * 8);
+      x0 = Math.min(x0, s[0]); z0 = Math.min(z0, s[1]); x1 = Math.max(x1, s[2]); z1 = Math.max(z1, s[3]); return s;
+    });
+    this.area = n ? [x0, z0, SIDE / (x1 - x0), SIDE / (z1 - z0)] : [0, 0, 0, 0];
+    spans.forEach((s, i) => {
+      const [a, b, c, d] = [(s[0] - x0) * this.area[2], (s[1] - z0) * this.area[3], (s[2] - x0) * this.area[2], (s[3] - z0) * this.area[3]].map((v) => Math.min(SIDE - 1, Math.floor(v)));
+      for (let w = b; w <= d; w++) for (let u = a; u <= c; u++) { const at = (w * SIDE + u) * DEEP, free = cells.subarray(at, at + DEEP).indexOf(0); if (free >= 0) cells[at + free] = i + 1; }
+    });
+    const gl = this.stage.gl, put = (t, ...how) => {
+      gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texImage2D(gl.TEXTURE_2D, 0, ...how);
+      for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST);
+    };
+    put(this.marks, gl.RGBA32F, 2, Math.max(1, n), 0, gl.RGBA, gl.FLOAT, list);
+    put(this.cells, gl.R8UI, SIDE * DEEP, SIDE, 0, gl.RED_INTEGER, gl.UNSIGNED_BYTE, cells);
   }
   light(felt, much) {               // which points a control reaches, 0..255 each, or nothing
     const { vertex } = this.plan, g = this.glow;
@@ -241,7 +290,7 @@ export class Sitter {
     const holds = corners.filter((c) => held[c.v]).sort((a, b) => b.near - a.near);
     return { at: add(from, mul(way, best)), point: holds.length ? holds[0].v : null, where: holds.length ? holds[0].at : null };
   }
-  drop() { const gl = this.stage.gl; Object.values(this.buffers).forEach((b) => gl.deleteBuffer(b)); gl.deleteBuffer(this.index); gl.deleteVertexArray(this.vao); }
+  drop() { const gl = this.stage.gl; Object.values(this.buffers).forEach((b) => gl.deleteBuffer(b)); gl.deleteBuffer(this.index); gl.deleteTexture(this.marks); gl.deleteTexture(this.cells); gl.deleteVertexArray(this.vao); }
 }
 
 /** Where a camera should stand for a part of somebody. */
@@ -257,7 +306,7 @@ export class Stage {
     this.canvas = canvas;
     const gl = this.gl = canvas.getContext('webgl2', { antialias: true, alpha: true, premultipliedAlpha: true });
     if (!gl) throw new Error('This browser has no WebGL 2, and the turntable needs it.');
-    this.main = this.program(V, F, ['pos', 'nor', 'paint', 'region', 'glow']);
+    this.main = this.program(V, F, ['pos', 'nor', 'paint', 'region', 'glow', 'rest']);
     this.depth = this.program(DV, DF, ['pos']);
     this.floor = this.program(GV, GF, ['q']);
     this.map = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.map);
@@ -332,8 +381,10 @@ export class Stage {
     }
     const { p, at } = this.main; gl.useProgram(p);
     gl.uniformMatrix4fv(at.seen, false, cam.seen); gl.uniformMatrix4fv(at.lit, false, lit);
-    gl.bindTexture(gl.TEXTURE_2D, this.map); gl.uniform1i(at.dark, 0);
-    for (const [k, v] of Object.entries({ eye: cam.from, keyWay: way, keyLight: L.keyLight, fillWay: unit(L.fill), fillLight: L.fillLight, rimWay: unit(L.rim), rimLight: L.rimLight, sky: L.sky, ground: L.ground, accent: this.accent, iris: sitter.iris || this.iris, stripe: sitter.stripe || this.stripe, gaze: sitter.gaze || this.gaze })) gl.uniform3fv(at[k], v);
+    [this.map, sitter.marks, sitter.cells].forEach((t, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i([at.dark, at.marks, at.cells][i], i); });
+    gl.activeTexture(gl.TEXTURE0); gl.uniform4fv(at.area, sitter.area);
+    const gaze = unit(add(sitter.gaze || this.gaze, [0, 0, -Math.tan(s.down * Math.PI / 180)]));      // somebody sad looks at the floor
+    for (const [k, v] of Object.entries({ eye: cam.from, keyWay: way, keyLight: L.keyLight, fillWay: unit(L.fill), fillLight: L.fillLight, rimWay: unit(L.rim), rimLight: L.rimLight, sky: L.sky, ground: L.ground, accent: this.accent, iris: sitter.iris || this.iris, stripe: sitter.stripe || this.stripe, gaze, freckle: s.freckle, crease: s.crease })) gl.uniform3fv(at[k], v);
     gl.uniform3fv(at.balls, [...s['eye.R'], ...s['eye.L']]); gl.uniform1f(at.ball, s.ball); gl.uniform1f(at.clay, this.clay ? 1 : 0); gl.uniform1f(at.soft, all ? 0.004 : 0.010);
     gl.uniform1iv(at.kind, sitter.plan.kinds);
     gl.drawElements(gl.TRIANGLES, sitter.plan.triangles.length, gl.UNSIGNED_INT, 0);
