@@ -28,10 +28,15 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 OUTPUT = REPO_ROOT / "output"
 LAB = OUTPUT / "flint"
 
+# ``shade`` is what the sky and the ground give where no lamp reaches. It is written on the sky, which has the last word:
+# a sky that says nothing gives every hour the same grey, and ``[environment]`` is not heard over it.
+# ``more`` are the parts of a sky bright enough to see in a face. Flint's shade has colour and no shine, and shine is
+# half of what is seen of very dark skin, so without a low sun's afterglow the darkest faces were lost at dusk.
 LIGHT = {
-    "day": dict(sun=(-0.45, 0.75, -0.6), colour=(1.0, 0.95, 0.88), power=2.6, exposure=1.05, ground=(0.36, 0.35, 0.33), sea=(0.030, 0.085, 0.095),
+    "day": dict(sun=(-0.45, 0.75, -0.6), colour=(1.0, 0.95, 0.88), power=2.4, exposure=0.95, shade=((0.36, 0.40, 0.46), (0.19, 0.18, 0.17)), more={}, ground=(0.36, 0.35, 0.33), sea=(0.030, 0.085, 0.095),
                 sky=((0.22, 0.36, 0.56), (0.80, 0.80, 0.78)), haze=(0.85, 0.92, 0.98, 0.6), cloud=(1.0, 1.0, 1.0, 0.85), stars=0.0),
-    "dusk": dict(sun=(-0.6, 0.35, -0.3), colour=(0.45, 0.55, 0.85), power=0.35, exposure=1.25, ground=(0.16, 0.16, 0.17), sea=(0.055, 0.080, 0.130),
+    "dusk": dict(sun=(-0.6, 0.35, -0.3), colour=(0.45, 0.55, 0.85), power=0.35, exposure=1.25, shade=((0.12, 0.13, 0.18), (0.06, 0.05, 0.04)),
+                 more={"afterglow": ((0.95, 0.14, -0.10), (1.0, 0.50, 0.30), 1.8), "zenith": ((-0.35, 0.55, -0.75), (0.45, 0.55, 0.95), 0.5)}, ground=(0.16, 0.16, 0.17), sea=(0.055, 0.080, 0.130),
                  sky=((0.006, 0.010, 0.030), (0.050, 0.052, 0.090)), haze=(0.14, 0.09, 0.10, 0.35), cloud=(0.05, 0.055, 0.09, 0.7),
                  stars=0.8),
 }
@@ -54,6 +59,8 @@ def surroundings(light: str, sea: float | None = None) -> str:
     r, g, b = look["ground"] if sea is None else look["sea"]
     # ``color`` and not ``base_color_*``: those tint a model, and a bare box ignores them.
     level, rough, reach = (-0.05, 0.95, 20) if sea is None else (sea - 0.05, 0.22, 300)
+    more = "".join(f"\n[entities.{name}.light]\ntype = \"directional\"\ndirection = {vec(at)}\ncolor = {vec(colour)}\nintensity = {power}\n"
+                   for name, (at, colour, power) in look["more"].items())
     return f"""[scene]
 name = "ModelGen lab"
 version = "1.0"
@@ -73,13 +80,15 @@ horizon_color = {vec((*look['sky'][1], 1.0))}
 haze_color = {vec(look['haze'])}
 cloud_tint = {vec(look['cloud'])}
 star_opacity = {look['stars']}
+ambient_sky = {vec((*look['shade'][0], 1.0))}
+ambient_ground = {vec((*look['shade'][1], 1.0))}
 
 [entities.sun.light]
 type = "directional"
 direction = {vec(look['sun'])}
 color = {vec(look['colour'])}
 intensity = {look['power']}
-
+{more}
 [entities.ground.transform]
 position = [0, {level:g}, 0]
 [entities.ground.bounds]

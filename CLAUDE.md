@@ -65,6 +65,9 @@ Start from `generators/keeper.py`. The order matters: fix the model before the w
 - **The creator page shows the mesh that ships** (`modelgen.sitting`), never a likeness: a test holds the two
   equal. Colour that paint and page share (`flushes`, `lip_colour`) has one source in `keeper.py`. Try skin
   colours at both ends: a blush tuned on fair skin was powder on dark.
+- **When dark skin is lost, look to the light, not the paint.** The darkest of `SKINS` is as dark as skin has been measured, with its
+  shine left out; shine is half of what is seen of it, and Flint's shade has none (#2438). More ambient washes out everything pale and leaves
+  it flat. A low light from the side gives it back its cheekbones, in the lab and in a game.
 - **Look at moving skin where it ends up, too.** An eyelid that was fine open showed three faults shut: the eye came
   through between its rings, baked shadow came down with it (`ship_character(lit=...)`), and it was
   shaded as the fold it had been (`Form.look`).
@@ -96,7 +99,8 @@ Skeletal clips are kept by bare name across every loaded model. Two characters t
 ## Engine limits worked around here
 Filed 2026-12-24 on chrischaps/Flint; when one closes, the workaround can go: clip names #2428,
 texture names #2429, holding a thing in a hand #2430, skinned levels #2431, shared textures #2432,
-texture compression #2433, `base_color_*` on bounds #2434, helper joints at run time #2435.
+texture compression #2433, `base_color_*` on bounds #2434, helper joints at run time #2435,
+no reflection in shade #2438 (so the lab's dusk has an afterglow and a zenith light), `[environment]` ambient under a sky #2439.
 
 ## Running
 - Headless via `tools/run_blender.ps1`. Tests live in `tests/` and run inside Blender
