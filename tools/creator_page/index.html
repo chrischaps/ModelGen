@@ -15,6 +15,13 @@
     <label class="sr" for="name">Their name</label>
     <input id="name" type="text" maxlength="60" placeholder="Who is this?" autocomplete="off" spellcheck="false">
     <p id="saved" role="status"></p>
+    <form id="words" hidden>
+      <label class="sr" for="asked">Describe them</label>
+      <textarea id="asked" rows="1" maxlength="600" spellcheck="true"></textarea>
+      <button id="say" class="main" title="Enter. What you wrote, and this person's name and settings, go to Claude">Describe</button>
+      <p id="asks"><label>Asks <select id="model" title="Which Claude pictures them"></select></label><label>effort <select id="effort" title="How hard it thinks. More takes longer, and uses more of your plan"></select></label></p>
+    </form>
+    <section id="told" hidden aria-live="polite" aria-label="Who that is"></section>
   </header>
   <div id="holding" hidden></div>
   <p id="hint">Pull on the face to shape it. Drag beside it to turn.</p>
