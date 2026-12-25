@@ -41,7 +41,8 @@ import numpy as np  # noqa: E402
 from modelgen import cast  # noqa: E402
 from modelgen.describe import EFFORT, EFFORTS, MODEL, MODELS, Claude, Unheard, describe, program  # noqa: E402
 from modelgen.face import BROAD, CONTROLS, GROUPS  # noqa: E402
-from modelgen.generators.keeper import BODY, KeeperSpec  # noqa: E402
+from modelgen.feeling import FEELINGS  # noqa: E402
+from modelgen.generators.keeper import BODY, SKIN, KeeperSpec  # noqa: E402
 from modelgen.parts import CLOTHES, SHELF, Wears, dressed_as, key_of, wears_of  # noqa: E402
 from modelgen.recipe import COLOURS, PLAIN, Recipe, RecipeError, hexed  # noqa: E402
 from modelgen.sculpt import Grips, eased, faults, like, pull  # noqa: E402
@@ -80,7 +81,7 @@ def packed(head: dict, arrays: dict[str, np.ndarray]) -> bytes:
 
 
 def drawn(sitter: Sitter, tag: str = "") -> dict[str, np.ndarray]:
-    return {f"points{tag}": sitter.points.ravel(), f"paint{tag}": sitter.paint.ravel(), f"blink{tag}": sitter.blink.ravel()}
+    return {f"points{tag}": sitter.felt.ravel(), f"still{tag}": sitter.points.ravel(), f"marks{tag}": sitter.marks.ravel(), f"paint{tag}": sitter.paint.ravel(), f"blink{tag}": sitter.blink.ravel()}
 
 
 def _sat(plain: dict, bare: bool) -> Sitter:
@@ -223,7 +224,7 @@ class Studio:
 
     def start(self, _=None) -> dict:
         control = lambda c: {"name": c.name, "group": c.group, "less": c.less, "more": c.more, "low": c.low, "high": c.high, "rest": round(c.rest, 4)}      # noqa: E731
-        return {"controls": [control(c) for c in CONTROLS.values()], "body": [control(c) for c in BODY.values()], "broad": BROAD, "groups": [g for g in GROUPS if g != "person"],
+        return {"controls": [control(c) for c in CONTROLS.values()], "body": [control(c) for c in BODY.values()], "skin": [control(c) for c in SKIN.values()], "feelings": list(FEELINGS), "broad": BROAD, "groups": [g for g in GROUPS if g != "person"],
                 "shelf": {kind: {name: style.say for name, style in shelf.items()} for kind, shelf in SHELF.items()}, "clothes": CLOTHES, "wears": {k: getattr(PLAIN.wears, k) for k in SHELF},
                 "colours": {c: hexed(getattr(PLAIN, c)) for c in COLOURS}, "swatches": SWATCHES, "first": Recipe("", KeeperSpec()).plain(),
                 "can_build": bool(blender()), "can_describe": bool(program()), "asks": self.asks}
@@ -246,7 +247,10 @@ class Studio:
     def shape(self, asked: dict) -> bytes:
         recipe, bare = self._recipe(asked), bool(asked.get("bare"))
         dress = dress_of(recipe.spec, bare)
-        sitter = sit(recipe.spec, dress)
+        feeling = asked.get("feeling") or ""
+        if feeling and (not isinstance(feeling, str) or feeling not in FEELINGS):
+            raise Refused(400, f"nobody here can feel {str(feeling)[:40]!r}; they can feel {', '.join(FEELINGS)}")
+        sitter = sit(recipe.spec, dress, feeling)
         return packed({"spots": sitter.spots, "dress": key_of(dress)}, drawn(sitter))
 
     def pull(self, asked: dict) -> bytes:

@@ -17,7 +17,9 @@ python tools\creator.py
 opens a page on this computer: somebody on a turntable, with sliders beside them. Pull on the face to
 shape it, drag beside it to turn it. *Wears* has hats, hair, beards, eyebrows and glasses, *Clothes* has tops,
 what goes over them, legs and feet; each is shown on them, and any goes with any other. *Body* has height,
-girth, shoulders, belly, bust, hips and limbs.
+girth, shoulders, belly, bust, hips and limbs, and *Skin* has its tone, freckles, blush and wrinkles, which come with age.
+Under the turntable, *Happy*, *Sad*, *Angry*, *Afraid* and *Surprised* show how a face moves. That is a way of looking
+and is not saved; everybody is built with all five.
 
 Or say who they are: *a retired boxer who bakes*. Claude sets the same controls, says what it chose, and every word of
 that opens its slider. Then change them: *older, kinder, in a hat*. What is locked stays as it is, *Put back* undoes it, and
@@ -39,6 +41,9 @@ age = 84
 mouth_corners = 1
 [body]
 hips = 0.5
+[skin]
+blush = 0.4
+wrinkles = 0.3            # more than her years would give her
 [wears]                   # what isn't said is what the keeper wears: a watch cap, a full beard, a gansey, trousers, sea boots
 hat = "none"
 haircut = "bun"
@@ -72,11 +77,12 @@ coat = "#d9d2c0"         # whatever goes over the top
 #    wood, a glowing flame), glass, and a Flint prefab with its collider and light
 .\tools\run_blender.ps1 scripts\generate_keeper.py -- --preset keeper
 # -> a stylised, animated character inside a character's budget: keeper.glb + keeper_lod1.glb,
-#    73 bones, Watch / WalkCycle / RaiseLight, one 1024 atlas. Also --preset mate, boy
+#    79 bones, Watch / WalkCycle / RaiseLight and five faces, one 1024 atlas. Also --preset mate, boy
 .\tools\run_blender.ps1 scripts\generate_face.py -- --cast
 # -> twelve people in grey clay, no paint to flatter them. Also --set nose_out=0.8 --set age=70,
 #    --sweep jaw_width (a control at its two ends), --random 12 --seed 3,
-#    --shelf haircut (everything on one shelf), --wears hat=flat,glasses=round
+#    --shelf haircut (everything on one shelf), --wears hat=flat,glasses=round,
+#    --feel all (the five feelings; also --feel sad --much 0.5, or --feel smile=0.3+jaw=4)
 .\tools\run_blender.ps1 scripts\generate_keeper.py -- --stage flex
 # -> the same figure through its range of motion: a table of measurements and a picture of each
 .\tools\run_blender.ps1 scripts\generate_quay.py
@@ -124,6 +130,9 @@ modelgen/            package (importable from inside Blender)
   head.py            Head(face): bones and soft tissue blended as a distance field, and one fixed
                      mesh plan cast onto it: skin, lids, lips, ears, eyes. Weights are measured
                      once and serve everybody; faults() finds folds and eyes through lids
+  feeling.py         feel(skeleton, "sad"): five feelings as poses of a face's joints, in measures of the face
+                     they are on, so one short table does for everybody; shut() blinks over any of them
+  complexion.py      freckles and wrinkles as marks at places on one face, for paint and page alike
   cast.py            twelve people as recipes; anybody(seed) makes a stranger, dressed() clothes them
   plan.py            the figure's joints and measurements, and the few curves everything is cut with
   parts/             what somebody can have on, a name on a SHELF each. For the head: hats, hair, beards, brows,
@@ -182,7 +191,7 @@ modelgen/            package (importable from inside Blender)
   generators/lantern.py  storm lantern: a prop from named geometry
   generators/keeper.py   lighthouse keeper: a character from named geometry; PRESETS reshape one plan
   generators/quay.py     harbour kit: floor, edge, corner, slip, parapet, pier, bollard, post
-  animations/keeper_clips.py  watch(), walk(), raise_light() as pose_at(phase); stride()
+  animations/keeper_clips.py  watch(), walk(), raise_light() as pose_at(phase); stride(); FACES
   generators/cube.py build_cube() via bpy.ops.mesh.primitive_cube_add
   generators/stick_figure.py build_stick_figure() — box modelling from a single cube
   generators/humanoid.py build_humanoid(HumanoidSpec) — a ring-lofted figure with hands,
@@ -205,6 +214,20 @@ one. `KeeperSpec(face=...)` puts it on a body with the same rig, UVs and clips a
 `tests/test_head.py` builds 300 strangers and every control at both ends, and breaks a head four
 ways to see the check object. The limit: with *every* control at an extreme at once, about three
 heads in ten still fold somewhere, so whatever makes faces should ask `faults()` before keeping one.
+
+### How they feel
+Flint has no morph targets, so an expression is a pose: six joints were added at the corners of the mouth, the lips and the
+cheeks, for 79 of the 80 a character may have. Each feeling ships as a clip that keys the face and nothing else, and has its own
+blinks, so a game lays it over whatever the body is doing:
+```toml
+[entities.nan.animator]
+clip = "Nan_WalkCycle"
+layers = [{ clip = "Nan_Happy", mode = "override", weight = 1.0 }]      # fade the weight to bring it on
+```
+`python tools/flint_lab.py nan --clip WalkCycle --face Happy --at 0.3` shows that. `tests/test_feeling.py` puts all five on 72 people
+and asks whether they can be told apart, whether the eyes stay behind their lids, blinking too, and whether teeth show between
+the lips and nowhere else. The limits: a full beard hides most of a mouth, and with one joint to spare there is
+no room for a tongue or for lips that shape words.
 
 ## Clothes
 A garment is a few numbers, cut from the same block as every other, so it brings its weights and its place in

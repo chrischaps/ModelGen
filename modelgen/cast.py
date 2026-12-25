@@ -69,8 +69,11 @@ OWN: dict[str, dict[str, str]] = {
     "pip": {"sweater": "#9c3b2b", "trousers": "#4d5a66", "boots": "#6b452b"}, "deckhand": {"sweater": "#2b3a55", "trousers": "#3b4f6b"}, "sister": {"coat": "#46604f", "sweater": "#e0d6c2"},
     "singer": {"sweater": "#c69a3f", "trousers": "#5e2f3a"}, "pilot": {"coat": "#2b3648"}, "boxer": {"sweater": "#a9a294"},
 }
-# And where the dice would get their figures wrong.
-FIGURES: dict[str, dict[str, float]] = {"baker": {"belly": 0.9, "bust": 0.0, "hips": 0.0}, "clerk": {"bust": 0.0, "hips": -0.2}, "nan": {"belly": 0.45, "bust": 0.6, "hips": 0.5}, "singer": {"hips": 0.6}}
+# And where the dice would get their figures and their skin wrong.
+FIGURES: dict[str, dict[str, float]] = {
+    "baker": {"belly": 0.9, "bust": 0.0, "hips": 0.0, "blush": 0.7}, "clerk": {"bust": 0.0, "hips": -0.2, "blush": -0.6}, "nan": {"belly": 0.45, "bust": 0.6, "hips": 0.5, "blush": 0.4, "wrinkles": 0.3}, "singer": {"hips": 0.6},
+    "pip": {"freckles": 0.9, "blush": 0.4}, "sister": {"freckles": 0.45}, "fence": {"freckles": 0.6}, "admiral": {"wrinkles": 0.4}, "deckhand": {"blush": 0.3},
+}
 
 
 def anybody(seed: int, *, wild: float = 1.0) -> Face:
@@ -114,7 +117,7 @@ RUBBERS = ("#84673c", "#2f3a33", "#c79a2e", "#34363a", "#7b3527")
 
 def dressed(face: Face, seed: int):
     """A body, clothes and colouring to go with a face: children are small, the old go grey."""
-    from modelgen.generators.keeper import BODY, KeeperSpec
+    from modelgen.generators.keeper import BODY, SKIN, KeeperSpec
     from modelgen.parts import Wears
     from modelgen.recipe import light_of
 
@@ -146,7 +149,10 @@ def dressed(face: Face, seed: int):
              "bust": dice.uniform(0.25, 0.8) + 0.2 * heavy if soft and grown else 0.0,
              "hips": 0.0 if not grown else dice.uniform(0.0, 0.6) if soft else dice.uniform(-0.3, 0.1)}
     wears["coat"] = dice.choice(COATS)
-    return replace(KeeperSpec(), face=face, wears=on, **{k: BODY[k].hold(v) for k, v in body.items()}, **{k: light_of(v) for k, v in wears.items()})
+    dice = random.Random(f"skin {seed}")                       # and so has what is on their skin
+    freckled = dice.random() < (0.42 if skin < 3 else 0.20 if skin < 6 else 0.06) * (1 - 0.6 * old)
+    on_skin = {"freckles": dice.uniform(0.25, 1.0) if freckled else 0.0, "blush": dice.gauss(0.1 + 0.2 * heavy, 0.35), "wrinkles": dice.gauss(0.12 * rugged, 0.22)}
+    return replace(KeeperSpec(), face=face, wears=on, **{k: BODY[k].hold(v) for k, v in body.items()}, **{k: SKIN[k].hold(v) for k, v in on_skin.items()}, **{k: light_of(v) for k, v in wears.items()})
 
 
 def member(name: str):

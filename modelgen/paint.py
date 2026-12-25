@@ -158,6 +158,31 @@ class Painter:
         ellipsoid's surface. An airbrush dab."""
         return self.remap(self.distance(center, radii, mirror=mirror), 1.0, 0.0, src=(core, 1.0), smooth=True)
 
+    def marks(self, rows) -> Socket:
+        """Short lines on the surface, each (one end, other end, thickness, strength): freckles, whose ends are in
+        one place, and creases (:mod:`modelgen.complexion`). Nothing is mirrored."""
+        total: Socket | None = None
+        for *ends, r, much in rows:
+            a, b = ends[:3], ends[3:]
+            along = [q - p for p, q in zip(a, b)]
+            long = sum(c * c for c in along)
+            from_a = self._vector("SUBTRACT", self.position(False), a)
+            if long > 1e-12:
+                t = self.math("MULTIPLY", self._vector("DOT_PRODUCT", from_a, along, out="Value"), 1.0 / long, clamp=True)
+                step = self._new("ShaderNodeVectorMath", operation="SCALE")
+                step.inputs[0].default_value = along
+                self.links.new(t, step.inputs["Scale"])
+                from_a = self._vector("SUBTRACT", from_a, step.outputs[0])
+            spot = self.remap(self._vector("LENGTH", from_a, out="Value"), much, 0.0, src=(0.5 * r, 1.45 * r), smooth=True)
+            total = spot if total is None else self.either(total, spot)
+        return total
+
+    def _vector(self, operation: str, a, b=None, *, out: str = "Vector") -> Socket:
+        node = self._new("ShaderNodeVectorMath", operation=operation)
+        self._set(node.inputs[0], a)
+        self._set(node.inputs[1], b)
+        return node.outputs[out]
+
     # --- textures --------------------------------------------------------------
 
     def noise(self, scale: float, *, stretch=(1.0, 1.0, 1.0), detail: float = 2.0, vector=None) -> Socket:

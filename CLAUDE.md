@@ -68,6 +68,13 @@ Start from `generators/keeper.py`. The order matters: fix the model before the w
 - **Look at moving skin where it ends up, too.** An eyelid that was fine open showed three faults shut: the eye came
   through between its rings, baked shadow came down with it (`ship_character(lit=...)`), and it was
   shaded as the fold it had been (`Form.look`).
+- **A feeling is a pose** (`modelgen.feeling`), in shares of the face it is on: a mouth's width, an eye's opening. One table serves
+  everybody, so tune it on a sheet of very different faces, never on one. Faces ship as clips that key `feeling.BONES` only, to be
+  layered over a body clip; `flint_lab.py --face` shows one. A figure has 79 of its 80 joints: the next one has to replace another.
+- **What comes out through a face is found by asking every face.** Teeth looked right on six people and came through the cheeks of
+  several in seventy. Measure over strangers first, then look at the worst of them.
+- **Marks on skin sit on the mesh's flat faces, not on the curve they stand for** (`complexion._on`), cut along the same diagonal as `Form`
+  cuts them. A few millimetres off is wider than a freckle, so it is painted nowhere.
 - A check that cannot fail is decoration. When adding one, break the asset and see it object.
 
 ## Environment kits
