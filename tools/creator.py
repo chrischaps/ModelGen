@@ -9,6 +9,9 @@ is one small recipe (:mod:`modelgen.recipe`), kept in ``~/ModelGen/characters`` 
 is their own. ``MODELGEN_CHARACTERS`` or ``--characters`` keeps them elsewhere, in a game's own repo say. Build runs Blender for the painted textures, checks the
 file and photographs it in Flint, if there is one to do it with.
 
+Somebody can be described in words too (:mod:`modelgen.describe`), if the ``claude`` command is
+here: those words, and the recipe of whoever is on the turntable, go to Claude. Nothing else leaves this computer.
+
 It answers this computer alone, and only its own page: it can write recipes and start Blender, so
 a web site open in the next tab must not be able to ask it to. Needs numpy, and nothing else.
 """
@@ -36,6 +39,7 @@ if str(REPO_ROOT) not in sys.path:
 import numpy as np  # noqa: E402
 
 from modelgen import cast  # noqa: E402
+from modelgen.describe import EFFORT, EFFORTS, MODEL, MODELS, Claude, Unheard, describe, program  # noqa: E402
 from modelgen.face import BROAD, CONTROLS, GROUPS  # noqa: E402
 from modelgen.generators.keeper import BODY, KeeperSpec  # noqa: E402
 from modelgen.parts import CLOTHES, SHELF, Wears, dressed_as, key_of, wears_of  # noqa: E402
@@ -192,8 +196,9 @@ class Builder:
 class Studio:
     """Everything the page can ask for. ``workers`` 0 does it all in this process."""
 
-    def __init__(self, folder: Path, out: Path, workers: int = 0):
-        self.folder, self.out, self.builder = folder, out, Builder(out)
+    def __init__(self, folder: Path, out: Path, workers: int = 0, claude: Claude | None = None):
+        self.folder, self.out, self.builder, self.claude = folder, out, Builder(out), claude or Claude()
+        self.asks = {"model": self.claude.model, "effort": self.claude.effort, "models": list(dict.fromkeys((*MODELS, self.claude.model))), "efforts": list(EFFORTS)}
         self.pool = None
         if workers:
             from concurrent.futures import ProcessPoolExecutor
@@ -221,7 +226,7 @@ class Studio:
         return {"controls": [control(c) for c in CONTROLS.values()], "body": [control(c) for c in BODY.values()], "broad": BROAD, "groups": [g for g in GROUPS if g != "person"],
                 "shelf": {kind: {name: style.say for name, style in shelf.items()} for kind, shelf in SHELF.items()}, "clothes": CLOTHES, "wears": {k: getattr(PLAIN.wears, k) for k in SHELF},
                 "colours": {c: hexed(getattr(PLAIN, c)) for c in COLOURS}, "swatches": SWATCHES, "first": Recipe("", KeeperSpec()).plain(),
-                "can_build": bool(blender())}
+                "can_build": bool(blender()), "can_describe": bool(program()), "asks": self.asks}
 
     def plan(self, asked: dict) -> bytes:
         p = plan(self._dress(asked))
@@ -292,6 +297,26 @@ class Studio:
                 spec = replace(spec, **{name: getattr(kept.spec, name)})
         return {"recipe": Recipe("", replace(spec, face=eased(face, kept.locked)), kept.locked).plain()}
 
+    def describe(self, asked: dict) -> dict:
+        """Somebody from words: ``who`` is new, the same with something changed, or for Claude to tell from the words."""
+        recipe, words, who, last = self._recipe(asked), asked.get("words"), asked.get("who"), asked.get("last")
+        if not isinstance(words, str) or who not in (None, "new", "same"):
+            raise Refused(400, "that is not a description")
+        model, effort = asked.get("model") or self.asks["model"], asked.get("effort") or self.asks["effort"]
+        if model not in self.asks["models"] or effort not in self.asks["efforts"]:       # these become part of a command
+            raise Refused(400, "there is no such model or effort")
+        if not isinstance(last, dict) or len(json.dumps(last)) > 6000:
+            last = None
+        try:
+            got = describe(words, recipe, who=who, last=last, ask=lambda told: self.claude(told, model=model, effort=effort))
+        except Unheard as wrong:
+            raise Refused(503, str(wrong)) from wrong
+        return {"recipe": got.recipe.plain(), "who": got.who, "said": got.said, "missing": got.missing, "chosen": got.chosen, "softened": got.softened}
+
+    def hush(self, _=None) -> dict:
+        self.claude.stop()
+        return {}
+
     def people(self, _=None) -> dict:
         """Saved people first, newest first; then the cast to start from."""
         yours, broken = [], []
@@ -352,7 +377,7 @@ class Studio:
         return v
 
 
-ASKED = ("start", "plan", "reach", "shape", "pull", "check", "ease", "like", "somebody", "people", "seat", "save", "build")
+ASKED = ("start", "plan", "reach", "shape", "pull", "check", "ease", "like", "somebody", "people", "seat", "save", "build", "describe", "hush")
 
 
 def handler(studio: Studio):
@@ -455,8 +480,10 @@ def main() -> None:
     p.add_argument("--characters", type=Path, default=kept(), help="where recipes are kept (default: $MODELGEN_CHARACTERS, else ~/ModelGen/characters)")
     p.add_argument("--out", type=Path, default=REPO_ROOT / "output")
     p.add_argument("--workers", type=int, default=min(6, max(1, (os.cpu_count() or 2) - 2)))
+    p.add_argument("--model", default=MODEL, help="which Claude is asked when somebody is described (default: %(default)s)")
+    p.add_argument("--effort", default=EFFORT, choices=EFFORTS, help="and how hard it thinks (default: %(default)s)")
     args = p.parse_args()
-    studio = Studio(args.characters.resolve(), args.out.resolve(), args.workers)
+    studio = Studio(args.characters.resolve(), args.out.resolve(), args.workers, Claude(args.model, args.effort))
     server = serve(studio, args.port)
     url = f"http://127.0.0.1:{server.server_address[1]}/"
     print(f"The creator is at {url}  (Ctrl+C stops it)\nPeople are kept in {studio.folder}", flush=True)
@@ -469,6 +496,7 @@ def main() -> None:
         pass
     finally:
         studio.builder.stop()
+        studio.claude.stop()
         if studio.pool:
             studio.pool.shutdown(wait=False, cancel_futures=True)
 

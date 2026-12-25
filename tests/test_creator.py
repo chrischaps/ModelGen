@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from modelgen.cast import CAST, dressed
+from modelgen.cast import CAST, dressed, member
 from modelgen.recipe import Recipe
 
 HERE = Path(__file__).resolve().parent.parent
@@ -104,6 +104,38 @@ class CreatorTests(unittest.TestCase):
             self.assertEqual((other["wears"]["hat"], other["wears"]["beard"], other["colours"]["cap"], other["face"]["age"]), ("souwester", "chops", "#c69a3f", 51))
             seen.add(other["wears"].get("haircut"))
         self.assertGreater(len(seen), 2)
+
+    def test_somebody_is_described_and_what_is_locked_stays(self):
+        said = {"who": "same", "name": "", "said": "Older now.", "missing": "a parrot", "face": {"age": 80, "nose_length": 1}, "body": {}, "wears": {"hat": "straw"}, "colours": {}}
+        nan = Recipe("Nan", member("nan"), ("nose_length",)).plain()
+        with mock.patch.object(self.studio, "claude", return_value=said) as claude:
+            status, got = self.ask("describe", {"recipe": nan, "words": "older, in a straw hat", "who": None, "last": {"asked": "a nan"}})
+        self.assertEqual((status, got["who"], got["said"], got["missing"], sorted(got["chosen"])), (200, "same", "Older now.", "a parrot", ["age", "hat"]))
+        self.assertEqual((got["recipe"]["face"]["age"], got["recipe"]["wears"]["hat"]), (80, "straw"))
+        self.assertEqual(got["recipe"]["face"].get("nose_length"), nan["face"].get("nose_length"))
+        self.assertIn("a nan", claude.call_args.args[0])
+
+    def test_model_and_effort_are_chosen_from_a_list(self):
+        _, begin = self.ask("start")
+        self.assertEqual((begin["asks"]["model"], begin["asks"]["effort"]), (creator.MODEL, creator.EFFORT))
+        asked = {"recipe": Recipe("Nan", member("nan")).plain(), "words": "older"}
+        said = {"who": "same", "name": "", "said": "", "missing": "", "face": {"age": 90}, "body": {}, "wears": {}, "colours": {}}
+        with mock.patch.object(self.studio, "claude", return_value=said) as claude:
+            for given, used in (({}, {"model": creator.MODEL, "effort": creator.EFFORT}), ({"model": "haiku", "effort": "high"}, {"model": "haiku", "effort": "high"})):
+                self.assertEqual(self.ask("describe", {**asked, **given})[0], 200)
+                self.assertEqual(claude.call_args.kwargs, used)
+            claude.reset_mock()
+            for wrong in ({"model": "opus & calc"}, {"model": "--help"}, {"effort": "enormous"}, {"model": ["opus"]}, {"effort": {}, "model": 3}):
+                self.assertEqual(self.ask("describe", {**asked, **wrong})[0], 400, wrong)
+            claude.assert_not_called()
+
+    def test_a_description_that_comes_to_nothing_says_why(self):
+        nan = Recipe("Nan", member("nan")).plain()
+        with mock.patch.object(self.studio, "claude", side_effect=creator.Unheard("Claude took too long.")):
+            self.assertEqual(self.ask("describe", {"recipe": nan, "words": "older"}), (503, {"error": "Claude took too long."}))
+        for asked in ({"words": 7}, {"words": "older", "who": "both"}, {}):
+            self.assertEqual(self.ask("describe", {"recipe": nan, **asked})[0], 400)
+        self.assertEqual(self.ask("hush")[0], 200)
 
     def test_an_outfit_nobody_sells_is_refused(self):
         for dress in ("none-short-full-plain-none-gansey-none-trousers-seaboots", "crown-short-full-plain-none", "../x", None, 4):

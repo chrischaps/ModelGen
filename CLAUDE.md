@@ -57,6 +57,11 @@ Start from `generators/keeper.py`. The order matters: fix the model before the w
 - **One name, one thing.** A bare arm called `arm` took the paint and weights of a pair of spectacles' arms.
 - **Somebody is a `Recipe`** (`modelgen.recipe`), one small file. Anything that makes people (page, script,
   text) writes one and leaves what is `locked` alone; people Chris makes live in `~/ModelGen/characters`, never in this repo; ask `sculpt.eased()` before keeping a face.
+- **Words become a recipe and nothing else** (`modelgen.describe`). The brief is written from the controls' own names and
+  end words, so a new control or garment is known to Claude the day it is added: word both ends for a stranger. Nothing in
+  the answer is trusted (`made`), and locks are kept in code, not asked for. Asked twice, a model thinks of the same person
+  twice, so what the words leave open (name, skin, one colour) is thrown for. Tests never ask Claude; look at ten real
+  people side by side after changing the brief.
 - **The creator page shows the mesh that ships** (`modelgen.sitting`), never a likeness: a test holds the two
   equal. Colour that paint and page share (`flushes`, `lip_colour`) has one source in `keeper.py`. Try skin
   colours at both ends: a blush tuned on fair skin was powder on dark.

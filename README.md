@@ -17,7 +17,17 @@ python tools\creator.py
 opens a page on this computer: somebody on a turntable, with sliders beside them. Pull on the face to
 shape it, drag beside it to turn it. *Wears* has hats, hair, beards, eyebrows and glasses, *Clothes* has tops,
 what goes over them, legs and feet; each is shown on them, and any goes with any other. *Body* has height,
-girth, shoulders, belly, bust, hips and limbs. Lock what you like, then ask for *Someone else* or *Nine more like
+girth, shoulders, belly, bust, hips and limbs.
+
+Or say who they are: *a retired boxer who bakes*. Claude sets the same controls, says what it chose, and every word of
+that opens its slider. Then change them: *older, kinder, in a hat*. What is locked stays as it is, *Put back* undoes it, and
+you can ask for someone new instead. This uses the `claude` command and the sign-in it already has (the box is not
+shown without it). What you write, and that person's name and settings, go to Claude; nothing else leaves
+the computer. Which Claude is asked and how much effort it makes are picked under the box; the usual is Opus at low effort,
+which takes about seven seconds (`--model` and `--effort` change the usual). It has no tools, and its answer can only be a recipe. It also works without the page:
+`python -m modelgen.describe "a retired boxer who bakes" --out people`.
+
+Lock what you like, then ask for *Someone else* or *Nine more like
 this*. Save writes one small recipe to `~/ModelGen/characters`,
 outside this repo (set `MODELGEN_CHARACTERS` or pass `--characters` to keep them elsewhere, in a game's repo say); Build has Blender paint them, checks the file and
 photographs it in Flint, in about a minute. It needs Python 3.11+ with numpy.
@@ -120,6 +130,7 @@ modelgen/            package (importable from inside Blender)
                      glasses, laid on a Fit. Below it: clothes.py and shoes.py are descriptions, and
                      tailor.py cuts them from one pattern block so that they meet; stuff.py paints them all
   recipe.py          Recipe: somebody as one small TOML file, which the page, scripts and hands all edit
+  describe.py        somebody in words: asks Claude, and makes a sound recipe of whatever comes back
   sculpt.py          shaping by hand: Grips (how far each control moves each point), pull() a point
                      somewhere and find the controls that take it there, eased(), like()
   sitting.py         sit(spec, dress): the mesh that ships with flat colour, in 0.2 s and without Blender

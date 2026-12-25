@@ -19,6 +19,7 @@ const TOO_FAR = 'This face goes further than the skin can follow';
 
 let begin, stage, recipe, key = null, tab = 'nose', bare = false, plans = {}, reach = {}, touch = {}, controls = {}, rows = {}, pulling = null, nine = null;
 let past = [], at = -1, portraits = [];
+let talk = null, thinking = null, named = false;              // what was last said of them; a question on its way; whether their name was typed
 const queue = [];
 
 // --- talking to Python ---------------------------------------------------------------------------
@@ -69,20 +70,21 @@ function put(n, v) { const c = controls[n], t = recipe[table(n)]; if (Math.abs(v
 const light = (hex) => [1, 3, 5].map((k) => (parseInt(hex.slice(k, k + 2), 16) / 255) ** 2.2);
 
 const remember = (k, v) => { try { localStorage.setItem(k, v); } catch { /* a private window keeps nothing */ } };
+const forget = (k) => { try { localStorage.removeItem(k); } catch { /* nor has it anything to forget */ } };
 const remembered = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 
 function keep() {                    // one step of undo
-  const now = JSON.stringify({ recipe, key });
+  const now = JSON.stringify({ recipe, key, talk });
   if (past[at] !== now) { past = past.slice(Math.max(0, at - 199), at + 1); past.push(now); at = past.length - 1; remember('creator', now); check(); }
   marks(); if (inShop(tab)) tryOn().catch(trouble);
 }
 function go(step) {
   if (!past[at + step] || pulling) return;
-  at += step; ({ recipe, key } = JSON.parse(past[at])); remember('creator', past[at]);
-  tell(); fill(); shape(); check(); if (inShop(tab)) tryOn().catch(trouble);
+  hush(); at += step; ({ recipe, key, talk = null } = JSON.parse(past[at])); remember('creator', past[at]);
+  tell(); fill(); told(); shape(); check(); if (inShop(tab)) tryOn().catch(trouble);
 }
-function become(next, whose = null) { recipe = structuredClone(next); key = whose; tell(); fill(); shape(); keep(); }
-async function ease() { try { become((await ask('ease', { recipe })).recipe, key); } catch (e) { trouble(e); } }
+function become(next, whose = null, words = null) { hush(); recipe = structuredClone(next); key = whose; talk = words; named = false; tell(); fill(); told(); shape(); keep(); }
+async function ease() { try { become((await ask('ease', { recipe })).recipe, key, talk); } catch (e) { trouble(e); } }
 
 let checking = 0;
 async function check() {
@@ -380,13 +382,105 @@ async function people() {
   }
 }
 
+// --- in words -------------------------------------------------------------------------------------------------------
+
+const where = (n) => tabs().find((t) => inTab(t).includes(n));              // null for the broad ones, which are always in sight
+const NOTHING = { brows: 'no eyebrows', glasses: 'no glasses', over: 'nothing over it', haircut: 'no hair' };
+const PAINT = { skin: 'Skin', hair: 'Hair', iris: 'Eyes', cap: 'Hat', sweater: 'Top', coat: 'Over it', trousers: 'Legs', boots: 'Shoes', frames: 'Glasses' };
+
+/** What was done with one control, in the words at its own two ends, and how far it went (0..1). */
+function phrase(n, was) {
+  if (n in begin.shelf) return [worn(n) === 'none' && NOTHING[n] || begin.shelf[n][worn(n)].toLowerCase() + ({ brows: worn(n) === 'awnings' ? ' for eyebrows' : ' eyebrows', glasses: ' glasses' }[n] || (n === 'beard' && worn(n) === 'chin' ? ' beard' : '')), 0];
+  const c = controls[n], v = value(n), b = was ? was[table(n)][n] ?? c.rest : c.rest, far = (x) => (x >= c.rest ? (x - c.rest) / (c.high - c.rest || 1) : (c.rest - x) / (c.rest - c.low || 1));
+  if (n === 'age') return [String(Math.round(v)), 0];
+  const end = (x) => { const w = x > c.rest ? c.more : c.less; return w === 'none' ? 'no ' + label(n).toLowerCase() : w; }, gist = (x) => end(x).split(', ').pop();      // "outer ends up, stern" is less stern
+  if (Math.abs(v - c.rest) < 0.02) return ['no longer ' + gist(b), 0];
+  return was && (v - c.rest) * (b - c.rest) > 0 && far(v) < far(b) ? ['less ' + gist(v), far(v)] : [end(v), far(v)];
+}
+function told(aside = '') {                       // aside: why nothing came of what was just asked
+  const box = $('told'); box.replaceChildren(); box.hidden = !talk && !thinking && !aside; waitingFor();
+  if (aside) box.append(make('p', { className: 'missing', textContent: aside }));
+  if (thinking) { box.append(make('p', { className: 'thinking', textContent: !thinking.slow ? 'Picturing them' : thinking.effort === 'low' ? 'Still picturing them. Claude is slow to answer just now' : 'Still picturing them. More effort takes longer' })); return; }
+  if (!talk) return;
+  const was = talk.who === 'same' ? talk.before : null, rowsOf = {};
+  box.append(make('p', { textContent: talk.said }));
+  if (talk.missing) box.append(make('p', { className: 'missing', textContent: 'Not something I can make yet: ' + talk.missing.replace(/\.$/, '') + '.' }));
+  if (talk.softened) box.append(make('p', { className: 'missing', textContent: 'Their face was eased back a little, to where skin can follow.' }));
+  const unworn = { cap: 'hat', coat: 'over', frames: 'glasses' };
+  const plainly = (n) => talk.who === 'new' && (worn(n) === 'none' || n === 'brows' && worn(n) === 'plain');          // of somebody new, what they have; not all they haven't
+  const faintly = (n) => talk.who === 'new' && !!controls[n] && n !== 'age' && phrase(n)[1] < 0.12;
+  for (const n of talk.chosen) if ((controls[n] || n in PAINT || n in begin.shelf) && !(unworn[n] && worn(unworn[n]) === 'none') && !(n in begin.shelf ? plainly(n) : faintly(n))) (rowsOf[n in PAINT ? 'colours' : where(n) || 'person'] ||= []).push(n);
+  const list = make('dl'), text = make('div', { className: 'text' });
+  text.append(...box.childNodes);
+  for (const t of ['person', ...tabs()]) {
+    if (!rowsOf[t]) continue;
+    const dd = make('dd');
+    for (const n of rowsOf[t]) {
+      const b = make('button', { type: 'button', onclick: () => find(n) });
+      if (n in PAINT) { b.className = 'paint'; b.style.background = colour(n); b.title = PAINT[n]; b.setAttribute('aria-label', PAINT[n] + ' ' + colour(n)); }
+      else { const [text, far] = phrase(n, was); b.textContent = text; b.title = label(n); b.style.setProperty('--far', Math.round(far * 100) + '%'); }
+      dd.append(b);
+    }
+    list.append(make('dt', { textContent: t === 'person' ? 'Age, build' : t[0].toUpperCase() + t.slice(1) }), dd);
+  }
+  const other = talk.who === 'new' ? 'same' : 'new', { words, before, key: had } = talk;
+  text.append(list);
+  box.append(text, make('div', { className: 'acts' }, make('button', { type: 'button', textContent: 'Put back', title: 'As they were before this', onclick: () => become(before, had ?? null) }),
+    make('button', { type: 'button', textContent: other === 'new' ? 'Make someone new instead' : 'Change who I had instead', onclick: () => { recipe = structuredClone(before); key = had ?? null; talk = null; say(words, other); } }), talk.by ? make('p', { className: 'by', textContent: talk.by }) : ''));
+}
+/** Open the slider behind a word. */
+function find(n) {
+  const t = n in PAINT ? tabs().find((x) => inTab(x).includes(n)) : where(n);
+  if (t && t !== tab) open(t);
+  const r = rows[n]; if (!r) return;
+  r.row.scrollIntoView({ block: 'nearest' }); (r.input || r.row.querySelector('[aria-pressed="true"]') || r.row.querySelector('input,button')).focus({ preventScroll: true });
+  if (r.input && table(n) === 'face' && !begin.broad.includes(n)) { glow(n); setTimeout(() => glow(null), 1100); }
+}
+function waitingFor() {
+  $('words').setAttribute('aria-busy', !!thinking); $('say').textContent = thinking ? 'Stop' : 'Describe'; $('asked').readOnly = $('model').disabled = $('effort').disabled = !!thinking;
+  $('asked').placeholder = talk ? 'older, kinder, in a hat' : 'a retired boxer who bakes';
+}
+/** Which Claude is asked and how hard it thinks: the usual, unless something else was picked here. */
+const titled = (v) => (/^[a-z]+$/.test(v) ? v[0].toUpperCase() + v.slice(1) : v), EFFORT = { xhigh: 'very high' };
+function choices(kind) {
+  const usual = begin.asks[kind], all = begin.asks[kind + 's'], mine = remembered('creator-' + kind), box = $(kind);
+  box.replaceChildren(...all.map((v) => make('option', { value: v, textContent: (kind === 'model' ? titled(v) : EFFORT[v] || v) + (v === usual ? ' (usual)' : '') })));
+  box.value = all.includes(mine) ? mine : usual;
+  box.onchange = () => { if (box.value === usual) forget('creator-' + kind); else remember('creator-' + kind, box.value); };
+}
+let hushing = null;
+function hush() { if (!thinking) return; thinking = null; hushing = ask('hush').catch(() => {}); told(); }
+async function say(words, who = null) {
+  if (!words.trim()) { $('asked').focus(); return; }
+  hush(); const mine = thinking = { words, model: $('model').value, effort: $('effort').value }, asked = structuredClone(recipe), before = asked, had = key, typed = named && recipe.name;
+  const last = talk && { asked: talk.words, ...(talk.who === 'same' ? { before: Object.fromEntries(talk.chosen.map((n) => [n, talk.before.wears[n] ?? talk.before.colours[n] ?? talk.before.face[n] ?? talk.before.body[n] ?? controls[n]?.rest ?? begin.wears[n] ?? begin.colours[n]])) } : {}) };
+  tell(); told(); setTimeout(() => { if (thinking === mine) { mine.slow = true; told(); } }, 14000);
+  try {
+    await hushing; if (thinking !== mine) return;         // or the last one's stop would stop this
+    const got = await ask('describe', { recipe: asked, words, who, last, model: mine.model, effort: mine.effort });
+    while (pulling && thinking === mine) await new Promise((r) => setTimeout(r, 60));
+    if (thinking !== mine) return;
+    thinking = null;
+    let next = got.recipe;
+    if (got.who === 'same' && !got.softened) {                       // whatever was moved by hand in the meantime stays moved
+      next = structuredClone(recipe);
+      for (const n of got.chosen) { if (locked(n)) continue; const t = n in begin.shelf ? 'wears' : n in PAINT ? 'colours' : table(n); if (n in got.recipe[t]) next[t][n] = got.recipe[t][n]; else delete next[t][n]; }
+      if (got.recipe.name !== asked.name) next.name = got.recipe.name;
+    } else if (got.who === 'new' && typed) next.name = typed;
+    $('asked').value = ''; grow();
+    become(next, got.who === 'same' ? had : null, { words, who: got.who, said: got.said, missing: got.missing, chosen: got.chosen, softened: got.softened, before, key: had, by: titled(mine.model) + ', ' + (EFFORT[mine.effort] || mine.effort) });
+    if (stage.eye.view !== 'figure') { stage.view('face'); facing(); }
+  } catch (e) { if (thinking === mine) { thinking = null; told(e instanceof No ? e.message : ''); if (!(e instanceof No)) trouble(e); } }
+}
+const grow = () => { const a = $('asked'); a.style.height = 'auto'; a.style.height = a.scrollHeight + 'px'; };
+
 // --- keeping and building ---------------------------------------------------------------------------------------------
 
 async function save(build = false, over = key) {
   if (!recipe.name.trim()) { tell('Give them a name first.', [], 4); $('name').focus(); return; }
   try {
     const { stem } = await ask('save', { recipe, over });
-    key = stem; past[at] = JSON.stringify({ recipe, key }); remember('creator', past[at]);
+    key = stem; past[at] = JSON.stringify({ recipe, key, talk }); remember('creator', past[at]);
     people().catch(trouble);
     if (build) { await ask('build', { recipe, over: stem }); watch(); }
   } catch (e) {
@@ -425,7 +519,7 @@ async function main() {
   for (const c of [...begin.controls, ...begin.body]) controls[c.name] = c;
   stage = new Stage($('view')); window.stage = stage;
   recipe = begin.first;
-  try { const draft = JSON.parse(remembered('creator')); if (draft?.recipe) { ({ recipe } = await ask('check', { recipe: draft.recipe })); key = draft.key ?? null; } } catch { /* nobody was left unfinished */ }
+  try { const draft = JSON.parse(remembered('creator')); if (draft?.recipe) { ({ recipe } = await ask('check', { recipe: draft.recipe })); key = draft.key ?? null; talk = draft.talk ?? null; } } catch { /* nobody was left unfinished */ }
   $('broad').append(...begin.broad.map(slider));
   for (const t of tabs()) { const b = make('button', { id: 'tab-' + t, textContent: t[0].toUpperCase() + t.slice(1), onclick: () => open(t) }); b.setAttribute('role', 'tab'); b.setAttribute('aria-controls', 'fine'); b.dataset.tab = t; $('tabs').append(b); }
   $('tabs').onkeydown = (e) => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (d) { const all = tabs(), t = all[(all.indexOf(tab) + d + all.length) % all.length]; open(t); $('tab-' + t).focus(); } };
@@ -440,14 +534,18 @@ async function main() {
   $('more').onclick = $('again').onclick = $('wild').onchange = family; $('stay').onclick = leave;
   $('undo').onclick = () => go(-1); $('redo').onclick = () => go(1); $('save').onclick = () => save(); $('build').onclick = () => save(true);
   $('build').disabled = !begin.can_build; if (!begin.can_build) $('build').title = 'Blender isn’t installed where the creator looks for it';
-  $('name').oninput = () => { recipe.name = $('name').value; };
+  choices('model'); choices('effort'); $('words').hidden = !begin.can_describe; told();
+  $('words').onsubmit = (e) => { e.preventDefault(); if (thinking) hush(); else say($('asked').value); };
+  $('asked').oninput = grow;
+  $('asked').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!thinking) $('words').requestSubmit(); } };
+  $('name').oninput = () => { recipe.name = $('name').value; named = !!recipe.name.trim(); };
   $('name').onchange = () => { recipe.name = $('name').value = $('name').value.trim().replace(/\s+/g, ' '); keep(); };
   $('name').onkeydown = (e) => { if (e.key === 'Enter') $('name').blur(); };
   addEventListener('keydown', (e) => {
-    const c = e.ctrlKey || e.metaKey, k = e.key.toLowerCase(), typing = e.target === $('name');
+    const c = e.ctrlKey || e.metaKey, k = e.key.toLowerCase(), typing = e.target === $('name') || e.target === $('asked');
     if (c && k === 's') { e.preventDefault(); $('name').blur(); save(); }
     else if (c && !typing && (k === 'z' || k === 'y')) { e.preventDefault(); if (nine) leave(); else go(k === 'y' || e.shiftKey ? 1 : -1); }
-    else if (e.key === 'Escape') { if (nine) leave(); else $('built').hidden = true; }
+    else if (e.key === 'Escape') { if (nine) leave(); else if (thinking) hush(); else $('built').hidden = true; }
   });
   addEventListener('resize', size); size();
   const frame = (now) => { while (queue.length && queue[0]()) queue.shift(); stage.render(now); requestAnimationFrame(frame); };
