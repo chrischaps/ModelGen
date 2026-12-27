@@ -13,7 +13,7 @@ first, then colour, roughness and shadow read from it. Bands run left to right;
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -41,16 +41,44 @@ BANDS = {b.name: b for b in (Band("rubble", 0.0, 1.0), Band("setts", 1.0, 1.5), 
 SHEET_LAYOUT = Layout({"trim": (0.0, 0.0, 1.0, 1.0, False)}, 1024, 512.0, 1.0)
 
 
-def quad(form: Form, part: str, band: str, points, st, *, hard: bool = True) -> None:
+@dataclass(frozen=True)
+class Sheet:
+    """A sheet of bands: how much surface it covers and what lies where. ``patches`` are
+    pictures that are there once (a flag, a window): (s from, s to) on a band of its own."""
+
+    name: str
+    metres: float
+    bands: dict[str, Band]
+    patches: dict[str, tuple[str, float, float]] = field(default_factory=dict)
+
+    @classmethod
+    def stacked(cls, name: str, metres: float, heights: dict[str, float], patches=None) -> "Sheet":
+        """Bands one above the other, from the bottom. They have to fill the sheet."""
+        if abs(sum(heights.values()) - metres) > 1e-6:
+            raise ValueError(f"{name}: the bands fill {sum(heights.values()):g} of {metres:g} m")
+        low, bands = 0.0, {}
+        for band, h in heights.items():
+            bands[band] = Band(band, low, low + h)
+            low += h
+        return cls(name, metres, bands, patches or {})
+
+    def __getitem__(self, band: str) -> Band:
+        return self.bands[band]
+
+
+HARBOUR = Sheet("harbour", SHEET, BANDS)
+
+
+def quad(form: Form, part: str, band: str, points, st, *, hard: bool = True, sheet: Sheet = HARBOUR) -> None:
     """One face on a band: four points anticlockwise from outside, and where each
     lies on the band in metres."""
-    b = BANDS[band]
+    b, full = sheet[band], sheet.metres
     st = np.asarray(st, float)
     if st[:, 1].min() < -1e-6 or st[:, 1].max() > b.height + 1e-6:
         raise FormError(f"{part}: {st[:, 1].max():.3f} m is off the {band} band ({b.height:g} m)")
-    form.chart("trim", SHEET, SHEET)
+    form.chart("trim", full, full)
     ids = [form.point(p, part) for p in points]
-    form.face(ids, part, "trim", "trim", [(s / SHEET, (b.low + t) / SHEET) for s, t in st])
+    form.face(ids, part, "trim", "trim", [(s / full, (b.low + t) / full) for s, t in st])
     if hard:
         form.harden(ids)
 
@@ -126,8 +154,8 @@ def turned(form: Form, part: str, band: str, profile, sides: int, *, center=(0, 
 class Field:
     """Numbers on a square sheet that wraps both ways, rows going up."""
 
-    def __init__(self, size: int, seed: int = 7):
-        self.size, self.px = size, SHEET / size
+    def __init__(self, size: int, seed: int = 7, metres: float = SHEET):
+        self.size, self.metres, self.px = size, metres, metres / size
         self.rng = np.random.default_rng(seed)
         axis = (np.arange(size) + 0.5) * self.px
         self.s, self.up = np.meshgrid(axis, axis)
@@ -174,13 +202,13 @@ def masonry(field: Field, band: Band, courses, stone, *, joint: float, bevel: fl
     out = {k: np.zeros_like(s) for k in ("inside", "tone", "tilt", "warm")}
     z = band.low
     for n, h in enumerate(courses):
-        count = max(2, round(SHEET / rng.uniform(*stone)))
+        count = max(2, round(field.metres / rng.uniform(*stone)))
         lengths = rng.uniform(*stone, size=count)
-        edges = np.concatenate([[0], np.cumsum(lengths / lengths.sum() * SHEET)]) + rng.uniform(0, stone[1])
+        edges = np.concatenate([[0], np.cumsum(lengths / lengths.sum() * field.metres)]) + rng.uniform(0, stone[1])
         first = up >= z if n else field.up >= band.low
         last = up < z + h if n < len(courses) - 1 else field.up < band.high
         row = first & last
-        x = (s - edges[0]) % SHEET + edges[0]
+        x = (s - edges[0]) % field.metres + edges[0]
         for a, b in zip(edges, edges[1:]):
             here = row & (x >= a) & (x < b)
             dx = np.minimum(x - a, b - x)[here] - joint / 2

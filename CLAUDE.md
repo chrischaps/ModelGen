@@ -91,6 +91,21 @@ Start from `generators/quay.py`.
 - **Put weight on it**: `flint_lab.py <name> --settle 4 --with lantern@x,y,z` plays the scene and says
   where things came to rest.
 
+## Things with parts that move, and ships
+Start from `generators/queen_annes_revenge.py`; `modelgen.moving` knows nothing about ships.
+- **An `Assembly` is parts, joints and states**, and one manifest that the engine script, tests and pictures all read. A new
+  thing to work is a `Joint`, a `prompt` and a `box`; never a script of its own.
+- **Move everything before looking at anything** (`--clashes`): ladders behind guns, shrouds across ports and lids that cut into
+  barrels all looked fine standing still. What is meant to touch is said by name (`MEANT_TO_MEET`).
+- **Curved things lean.** A station is a place at deck height; ask `Lines.y(s, z)` where it is higher up. A chest went through a wall for want of it.
+- **Put weight on every deck** (`--settle 5 --drop`), then scatter two dozen balls: one found a crease the seven named ones missed.
+- **Then walk on it** (`--walk`, or the same scene under `playtest` with an input script). Balls rested on every deck of a ship nobody
+  could walk on: Flint's walker sticks to a `kinematic` floor (#2447). What stands still is `static`; a door is kinematic only on its way.
+- **Look from both sides of a hand-over.** Every check passed while the hull vanished at 450 m and left its guns on the water, and then
+  while the far mesh vanished with it. A child without its own `lod` takes its parent's; `draw_distance = 0` is how it says no limit.
+- `flint playtest` needs `--render` to load a model's nodes. A script must wait for them, not look once in `on_init`.
+- **Say what is known and what is invented**, in `docs/`, for anything that really existed, and whose suffering it was part of.
+
 ## Names are global in Flint
 Skeletal clips are kept by bare name across every loaded model. Two characters that each ship a
 `Watch` both play the last one's, and stand at the wrong height. Clips are `<Asset>_<Clip>`, and
@@ -100,7 +115,8 @@ Skeletal clips are kept by bare name across every loaded model. Two characters t
 Filed 2026-12-24 on chrischaps/Flint; when one closes, the workaround can go: clip names #2428,
 texture names #2429, holding a thing in a hand #2430, skinned levels #2431, shared textures #2432,
 texture compression #2433, `base_color_*` on bounds #2434, helper joints at run time #2435,
-no reflection in shade #2438 (so the lab's dusk has an afterglow and a zenith light), `[environment]` ambient under a sky #2439.
+components on a model's nodes #2444, the sea inside a hull #2445,
+`draw_distance` below a model's first level of nodes #2446, walking on what moves #2447, no reflection in shade #2438 (so the lab's dusk has an afterglow and a zenith light), `[environment]` ambient under a sky #2439.
 
 ## Running
 - Headless via `tools/run_blender.ps1`. Tests live in `tests/` and run inside Blender
