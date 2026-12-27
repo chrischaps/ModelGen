@@ -4,6 +4,7 @@
     python tools/flint_lab.py keeper --clip WalkCycle --at 0,0.25,0.5,0.75
     python tools/flint_lab.py keeper --clip WalkCycle --face Happy --at 0.3
     python tools/flint_lab.py keeper --light dusk --clip RaiseLight --at 2.3 --with lantern@0.053,1.014,-0.642,-118
+    python tools/flint_lab.py queenannesrevenge --sea 0 --do MainBraces=port_tack,ForeSheets=furled      # work its parts
     python tools/flint_lab.py quay --sea -1.45 --settle 4 --with lantern@-1,0.6,0     # does the ground hold it up?
 
 Blender shows what was modelled; this shows what was *shipped*. The first
@@ -116,7 +117,7 @@ def beside(placed: str, copy: int = 0) -> str:
     placed, _, clip = placed.partition(":")
     name, _, where = placed.partition("@")
     x, y, z, turn = (*(float(c) for c in where.split(",")), 0.0)[:4] if where else (0.0, 0.0, 0.0, 0.0)
-    shutil.copy2(OUTPUT / f"{name}.glb", LAB / "models" / f"{name}.glb")
+    deliver(name)
     prefab = OUTPUT / f"{name}.prefab.toml"
     body = prefab.read_text(encoding="utf-8") if prefab.exists() else f"[entities.{name}.transform]\nposition = [0, 0, 0]\n[entities.{name}.model]\nasset = \"{name}\"\n"
     clip, _, face = clip.partition("+")
@@ -126,12 +127,34 @@ def beside(placed: str, copy: int = 0) -> str:
     return "\n" + body[body.index("[entities."):].replace("position = [0, 0, 0]", f"position = [{x:g}, {y:g}, {z:g}]\nrotation = [0, {turn:g}, 0]", 1)
 
 
-def stage(name: str, light: str, *, clip: str | None = None, face: str | None = None, turn: float = 0.0, others=(), sea: float | None = None) -> Path:
+def deliver(name: str) -> None:
+    """Everything the asset was written as, where a project keeps it: the model, its collider and
+    far level, and for one made of moving parts the manifest and the script that works it."""
+    for folder in ("models", "scripts", "scenes"):
+        (LAB / folder).mkdir(parents=True, exist_ok=True)
+    for path in (*OUTPUT.glob(f"{name}.glb"), *OUTPUT.glob(f"{name}_*.glb"), *OUTPUT.glob(f"{name}.parts.toml")):
+        shutil.copy2(path, LAB / "models" / path.name)
+    if (OUTPUT / f"{name}.rhai").exists():
+        shutil.copy2(OUTPUT / f"{name}.rhai", LAB / "scripts" / f"{name}.rhai")
+
+
+def orders(does: str) -> str:
+    """An entity whose script gives the orders once: ``Whipstaff=to_port,MainSheets=furled,GunUpper1_S=0.5``."""
+    calls = []
+    for order in does.split(","):
+        part, _, to = order.partition("=")
+        to = to if re.fullmatch(r"-?[\d.]+", to) else f'"{to}"'
+        calls.append(f'    fire_event_data("part_set", #{{ part: "{part.strip()}", to: {to} }});')
+    (LAB / "scripts" / "lab_orders.rhai").write_text("let said = 0;\nfn on_update() {\n    said += 1;\n    if said != 2 { return; }\n" + "\n".join(calls) + "\n}\n", encoding="utf-8")
+    return '\n[entities.lab_orders.transform]\nposition = [0, 0, 0]\n[entities.lab_orders.script]\nsource = "lab_orders.rhai"\n'
+
+
+def stage(name: str, light: str, *, clip: str | None = None, face: str | None = None, turn: float = 0.0, others=(), sea: float | None = None, does: str | None = None) -> Path:
     """A scene with the asset at the origin: its prefab's entities when it has one
     (so the light and the pivot are looked at too), else the bare model."""
     (LAB / "models").mkdir(parents=True, exist_ok=True)
     (LAB / "scenes").mkdir(exist_ok=True)
-    shutil.copy2(OUTPUT / f"{name}.glb", LAB / "models" / f"{name}.glb")
+    deliver(name)
     prefab = OUTPUT / f"{name}.prefab.toml"
     text = surroundings(light, sea)
     if prefab.exists():
@@ -147,6 +170,8 @@ def stage(name: str, light: str, *, clip: str | None = None, face: str | None = 
         kind = re.split("[@:]", other)[0]
         text += beside(other, here.count(kind))
         here.append(kind)
+    if does:
+        text += orders(does)
     path = LAB / "scenes" / f"{name}_{light}.scene.toml"
     path.write_text(text, encoding="utf-8")
     return path
@@ -183,6 +208,61 @@ def settle(scene: Path, watch, seconds: float) -> dict[str, list[float]]:
     report = json.loads(done.stdout)
     (LAB / "settle.json").write_text(done.stdout, encoding="utf-8")
     return {name: _position(report, name) for name in watch}
+
+
+def drop(name: str, *, high: float = 0.5, size: float = 0.24) -> tuple[str, dict[str, tuple]]:
+    """A ball let go over every point the manifest names on the outermost part. What a deck is
+    for is to be stood on: (entities for the scene, what each fell from)."""
+    import tomllib
+
+    book = tomllib.loads((OUTPUT / f"{name}.parts.toml").read_text(encoding="utf-8"))
+    root = next(part for part in book["parts"].values() if "parent" not in part)
+    text, spots = "", {f"ball_{k}": tuple(v) for k, v in root["points"].items()}
+    for ball, (x, y, z) in spots.items():
+        text += (f'\n[entities.{ball}.transform]\nposition = [{x:g}, {y + high:g}, {z:g}]\n[entities.{ball}.rigidbody]\nbody_type = "dynamic"\nlinear_damping = 0.6\nangular_damping = 4.0\n'
+                 f'[entities.{ball}.collider]\nshape = "sphere"\nsize = [{size}, {size}, {size}]\n')
+    return text, spots
+
+
+TALL, EYE = 1.65, 1.53       # who walks about: under the beams between decks, just. Flint puts the eye 0.85 x `height` above
+                             # the middle of the body, not its feet: say 1.65 there and they look out through the deck above
+KEYS = {"lab_climb": "KeyC", "lab_place": "KeyT", "lab_outside": "KeyV"}
+
+
+def walk(name: str, light: str, *, sea: float | None = None, does: str | None = None) -> list[str]:
+    """Set somebody down aboard, and return the command that opens the window. They start at the
+    first place the manifest names, with a way up every ladder and round every place in it."""
+    import tomllib
+
+    scene = stage(name, light, sea=sea, does=does)
+    book = tomllib.loads((OUTPUT / f"{name}.parts.toml").read_text(encoding="utf-8"))
+    root = next(part for part in book["parts"].values() if "parent" not in part)
+    x, y, z = next(iter(root.get("points", {}).values()), (0.0, 0.0, 0.0))
+    tall, wide = height_of(name)
+    script = (Path(__file__).resolve().parent.parent / "scripts" / "flint" / "aboard.rhai").read_text(encoding="utf-8")
+    for word, value in {"models/ASSET.parts.toml": f"models/{name}.parts.toml", "LOOK_Y": f"{tall * 0.36:.3f}", "LOOK_FAR": f"{max(tall, wide * 2) * 1.35:.3f}", "STAND": f"{TALL / 2 + 0.02:.3f}"}.items():
+        script = script.replace(word, value)
+    (LAB / "scripts" / "aboard.rhai").write_text(script, encoding="utf-8")
+    scene.write_text(scene.read_text(encoding="utf-8").replace("[scene]\n", '[scene]\ninput_config = "input.toml"\n', 1) + f"""
+[entities.player.transform]
+position = [{x + 0.8:g}, {y + TALL / 2 + 0.05:g}, {z:g}]
+[entities.player.character_controller]
+height = {(EYE - TALL / 2) / 0.85:.3f}
+move_speed = 2.6
+jump_force = 4.0
+start_yaw = 180
+[entities.player.rigidbody]
+body_type = "kinematic"
+[entities.player.collider]
+shape = "capsule"
+size = [0.4, {TALL}, 0.4]
+[entities.aboard.script]
+source = "aboard.rhai"
+""", encoding="utf-8")
+    keys = "version = 1\ngame_id = \"modelgen_lab\"\n" + "".join(f'[actions.{action}]\nkind = "button"\n[[actions.{action}.bindings]]\ntype = "key"\ncode = "{key}"\n' for action, key in KEYS.items())
+    for at in (LAB, scene.parent):                       # looked for from the working directory, or beside the scene
+        (at / "input.toml").write_text(keys, encoding="utf-8")
+    return [flint(), "play", str(scene), "--schemas", str(engine_home() / "schemas"), "--msaa", "4"]
 
 
 def _position(report, name: str) -> list[float]:
@@ -229,10 +309,16 @@ def main() -> None:
     p.add_argument("--face", help="lay this one over it: Happy, Sad, Angry, Afraid or Surprised")
     p.add_argument("--at", default="0", help="seconds into the clip, comma separated")
     p.add_argument("--with", dest="others", action="append", default=[], metavar="NAME@X,Y,Z[,YAW][:CLIP[+FACE]]", help="set another asset beside it")
+    p.add_argument("--do", dest="does", metavar="PART=STATE,...", help="for a model of moving parts: give these orders first")
+    p.add_argument("--after", type=float, default=8.0, help="and look this many seconds later")
+    p.add_argument("--fov", type=float, default=35.0)
+    p.add_argument("--tag", default="", help="added to the picture's name")
     p.add_argument("--sea", type=float, help="water at this height instead of ground at 0")
     p.add_argument("--look", help="aim at x,y,z (engine axes) instead of the asset's middle")
     p.add_argument("--distance", type=float, help="metres from there")
     p.add_argument("--size", default="900x900")
+    p.add_argument("--walk", action="store_true", help="for a model of moving parts: open a window and walk about on it")
+    p.add_argument("--drop", action="store_true", help="with --settle, for a model of moving parts: let a ball go over each named place and say whether it is held up")
     p.add_argument("--from", dest="folder", type=Path, default=OUTPUT, metavar="DIR", help="where the exported files are, if not in output/")
     p.add_argument("--settle", type=float, metavar="SECONDS", help="play the scene this long and say where each --with came to rest; no pictures")
     args = p.parse_args()
@@ -240,19 +326,30 @@ def main() -> None:
     tall, wide = height_of(args.name)
     distance = args.distance or max(tall, wide * 2) * 2.1 * args.far
     target = tuple(float(c) for c in args.look.split(",")) if args.look else (0, tall * 0.5, 0)
+    if args.walk:
+        raise SystemExit(subprocess.run(walk(args.name, (args.light or ["day"])[0], sea=args.sea, does=args.does), cwd=LAB).returncode)
     if args.settle:
         kinds = [re.split("[@:]", o)[0] for o in args.others]
         names = [k if not kinds[:n].count(k) else f"{k}_{kinds[:n].count(k) + 1}" for n, k in enumerate(kinds)]
-        for name, at in settle(stage(args.name, "day", others=args.others, sea=args.sea), names, args.settle).items():
-            print(f"{name}: at rest at ({', '.join(f'{c:.3f}' for c in at)})")
-        return
+        scene, spots = stage(args.name, "day", others=args.others, sea=args.sea, does=args.does), {}
+        if args.drop:
+            balls, spots = drop(args.name)
+            scene.write_text(scene.read_text(encoding="utf-8") + balls, encoding="utf-8")
+        fell = 0
+        for name, at in settle(scene, [*names, *spots], args.settle).items():
+            sunk = spots[name][1] - at[1] if name in spots else 0.0
+            fell += sunk > 0.15
+            print(f"{name}: at rest at ({', '.join(f'{c:.3f}' for c in at)}){f'  FELL THROUGH, {sunk:.2f} m' if sunk > 0.15 else ''}")
+        raise SystemExit(1 if fell else 0)
     for light in args.light or ["day", "dusk"]:
-        scene = stage(args.name, light, clip=args.clip, face=args.face, others=args.others, sea=args.sea)
+        scene = stage(args.name, light, clip=args.clip, face=args.face, others=args.others, sea=args.sea, does=args.does)
+        worked = ("--script-time", f"{args.after if args.does else 0.1:g}", "--strict-scripts") if (OUTPUT / f"{args.name}.rhai").exists() else ()
         for yaw in (float(y) for y in args.yaw.split(",")):
             for at in args.at.split(",") if args.clip or args.face or any(":" in o for o in args.others) else [None]:
                 tag = f"{args.name}_{light}_{yaw:.0f}" + (f"_{'_'.join(filter(None, (args.clip, args.face))) or 'scene'}_{at}" if at else "")
-                extra = ("--anim-time", at) if at else ()
-                print(shoot(scene, tag, target=target, distance=distance, yaw=yaw, pitch=args.pitch, extra=extra,
+                extra = (*worked, *(("--anim-time", at) if at else ()))
+                tag += f"_{args.tag}" if args.tag else ""
+                print(shoot(scene, tag, target=target, distance=distance, yaw=yaw, pitch=args.pitch, fov=args.fov, extra=extra,
                             size=tuple(int(c) for c in args.size.split("x"))))
 
 

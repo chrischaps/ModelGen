@@ -48,6 +48,8 @@ class Budget:
     bones: int = 0
     texels_per_metre: tuple[float, float] = (128.0, 4096.0)   # the median texel density must fall in here
     levels: int = 1                                           # fewest levels of detail
+    whole: int | None = None                                  # triangles in the whole file, each node's mesh counted as often as it is drawn
+    draws: int | None = None                                  # nodes that draw something
 
 
 BUDGETS: dict[str, Budget] = {
@@ -55,6 +57,7 @@ BUDGETS: dict[str, Budget] = {
     "character": Budget(9000, 2, 17.0,          # 8000 until they could roll their sleeves up: an arm costs more than a sleeve
                          bones=80, texels_per_metre=(192, 2048)),
     "prop": Budget(3000, 2, 6.0, texels_per_metre=(256, 4096), levels=2),
+    "vessel": Budget(36000, 1, 65.0, texels_per_metre=(200, 700), whole=160000, draws=230),      # one 2048 sheet; the hull is the largest mesh
     "kit": Budget(1500, 2, 24.0, texels_per_metre=(200, 700)),   # textures are the whole kit's, shared
 }
 
@@ -83,7 +86,7 @@ class AssetSpec:
 
     @property
     def tiling(self) -> bool:
-        return self.kind == "kit" if self.tiles is None else self.tiles
+        return self.kind in ("kit", "vessel") if self.tiles is None else self.tiles
 
     def allowing(self, **changes) -> "AssetSpec":
         """The same asset with some limits changed, said out loud."""

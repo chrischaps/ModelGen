@@ -236,7 +236,7 @@ def contact_sheet(shots, path: str | Path, *, cell=(520, 640), columns: int = 3,
     cam = bpy.data.objects.new("Cam_sheet", data)
     bpy.context.scene.collection.objects.link(cam)
     data.type, data.sensor_fit = "ORTHO", "VERTICAL"
-    data.clip_start, data.clip_end = 0.01, 40.0
+    data.clip_start = 0.01
     w, h = cell
     rows = -(-len(shots) // columns)
     sheet = np.zeros((rows * h, columns * w, 4), np.float32)
@@ -246,7 +246,9 @@ def contact_sheet(shots, path: str | Path, *, cell=(520, 640), columns: int = 3,
                 before(k)
             direction = Vector(shot.direction).normalized()
             data.ortho_scale = shot.span
-            cam.location = Vector(shot.target) + direction * 10.0
+            stand = max(10.0, shot.span * 2)               # clear of the subject: a ship is thirty metres of it
+            data.clip_end = stand * 2 + 40.0
+            cam.location = Vector(shot.target) + direction * stand
             cam.rotation_euler = direction.to_track_quat("Z", "Y").to_euler()
             image = bpy.data.images.load(str(render_view(cam, Path(tmp) / f"{k}.png", resolution=cell)))
             row, col = divmod(k, columns)

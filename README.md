@@ -88,6 +88,11 @@ coat = "#d9d2c0"         # whatever goes over the top
 .\tools\run_blender.ps1 scripts\generate_quay.py
 # -> a harbour kit: eight pieces on one 1024 trim sheet, laid out as an island quay in one
 #    quay.glb, seams tested, with a prefab whose collider is the stone itself
+.\tools\run_blender.ps1 scripts\generate_queen_annes_revenge.py
+# -> Blackbeard's ship at one to one, thirty metres on deck: 194 parts, and guns, lids, sails, helm, doors and
+#    anchors that work in Flint. docs\queen-annes-revenge.md says how, and what is known and what is guessed
+python tools\flint_lab.py queenannesrevenge --walk --sea 0       # go aboard and work her
+python tools\flint_lab.py queenannesrevenge --sea 0 --do MainBraces=port_tack,ForeSheets=furled
 python tools\flint_lab.py quay --sea -1.45 --settle 4 --with lantern@-1,0.6,0   # does it hold things up?
 python tools\flint_lab.py lantern      # render the exported file in Flint, day and dusk
 python tools\flint_lab.py keeper --light dusk --clip Keeper_RaiseLight --at 2.3 --with lantern@0.053,1.014,-0.642,-118
@@ -116,6 +121,10 @@ modelgen/            package (importable from inside Blender)
   ship.py            ship_still(): levels + painted regions -> atlas, distance bands measured
                      to a pixel, .glb, prefab, and the check
                      ship_character(): the same for a skinned asset, one file per level
+  timber.py          Wright: boards, bars, spars and turned things cut from a trim sheet at true size
+  moving.py          Assembly: a model of parts that slide, swing and swap. Finds what runs into what, and
+                     writes the manifest, prefab and script (scripts/flint/moving_parts.rhai) that work it
+  shipyard/          Lines (a table of offsets) and Hull (planking, ports, decks), rig, guns, fittings, sheet
   skeleton.py        joints, poses and skinning in numpy: a pose is rotations in the rest pose's
                      own axes; helper joints follow a share of another bone; key_clip()
   acting.py          poses in plain terms: arm(toward, elbow), leg(), stand() (leg IK from a

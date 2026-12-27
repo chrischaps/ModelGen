@@ -175,6 +175,7 @@ class Form:
     around: list[float] = field(default_factory=list)
     weights: dict[int, dict[str, float]] = field(default_factory=dict)
     grids: dict[str, Grid] = field(default_factory=dict)
+    inward: set[str] = field(default_factory=set)          # parts seen from inside: a cabin's walls, a gun's bore
 
     # --- points and faces ------------------------------------------------------
 
@@ -478,14 +479,16 @@ class Form:
                 out.append(f"{sides[0][1]}: an edge shared by {len(sides)} faces")
             elif len(sides) == 2 and sides[0][0] == sides[1][0]:
                 out.append(f"{sides[0][1]} / {sides[1][1]}: neighbouring faces point opposite ways")
-        for part in dict.fromkeys(f.part for f in self.faces):
-            shell = [np.array([self.points[v] for v in f.verts]) for f in self.faces if f.part == part]
+        shells: dict[str, list] = {}
+        for f in self.faces:
+            shells.setdefault(f.part, []).append(np.array([self.points[v] for v in f.verts]))
+        for part, shell in shells.items():
             normals = np.array([sum(np.cross(p[i] - p[0], p[i + 1] - p[0]) for i in range(1, len(p) - 1)) / 2 for p in shell])
             centres = np.array([p.mean(axis=0) for p in shell])
             area = np.linalg.norm(normals, axis=1)
             offset = centres - np.average(centres, axis=0, weights=area + 1e-15)
             outward = np.einsum("ij,ij->", normals, offset) / max((area * np.linalg.norm(offset, axis=1)).sum(), 1e-15)
-            if outward < -0.2:
+            if (-outward if part in self.inward else outward) < -0.2:
                 out.append(f"{part}: inside out")
         return list(dict.fromkeys(out))
 
@@ -493,6 +496,14 @@ class Form:
         """The same form with only the faces of these regions."""
         regions = set(regions)
         return replace(self, faces=[f for f in self.faces if f.region in regions])
+
+    def pieces(self, parts, name: str | None = None) -> "Form":
+        """The same form with only the faces of these named parts: a collider, or a far level."""
+        parts = set(parts)
+        missing = parts - {f.part for f in self.faces}
+        if missing:
+            raise FormError(f"{self.name} has no {', '.join(sorted(missing))}")
+        return replace(self, name=name or self.name, faces=[f for f in self.faces if f.part in parts])
 
     # --- texture layout -------------------------------------------------------------
 

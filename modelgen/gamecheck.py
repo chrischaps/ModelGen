@@ -96,6 +96,8 @@ class GameReport:
     textures: list[tuple[str, int, int]] = field(default_factory=list)   # (name, width, height)
     problems: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    drawn_triangles: int = 0          # every node's mesh, as often as it is drawn
+    draws: int = 0
 
     @property
     def ok(self) -> bool:
@@ -122,6 +124,8 @@ class GameReport:
             lines.append(f"  mesh {m.name}: {m.triangles} tris, {m.vertices} verts, "
                          f"{m.materials} material{'s' if m.materials != 1 else ''}{skin}"
                          f"{f', {m.texels_per_metre:.0f} px/m' if m.texels_per_metre else ''}{band}")
+        if self.draws > 1:
+            lines.append(f"  drawn: {self.drawn_triangles} triangles in {self.draws} draws")
         lines.append(f"  bones: {self.bones}   clips: {', '.join(self.animations) or 'none'}")
         for name, w, h in self.textures:
             lines.append(f"  texture {name}: {w}x{h}")
@@ -148,6 +152,9 @@ def check_asset(path: str | Path, spec: AssetSpec) -> GameReport:
     report = _check(path, max_triangles=limits.triangles, max_bones=limits.bones, max_influences=ENGINE.max_influences,
                     maps=spec.maps, clips=spec.clips, max_materials=limits.materials,
                     max_texture_mib=limits.texture_mib, tiles=spec.tiling, texels_per_metre=limits.texels_per_metre)
+    for limit, found, what in ((limits.whole, report.drawn_triangles, "triangles in all"), (limits.draws, report.draws, "nodes that draw")):
+        if limit is not None and found > limit:
+            report.problems.append(f"{found} {what}; the budget is {limit}")
     if limits.levels > 1 and not any(m.skinned for m in report.meshes):
         levels = sum(1 for m in report.meshes if m.lod)
         if levels < limits.levels:
@@ -283,6 +290,8 @@ def _check(path: str | Path, *, max_triangles: int, max_bones: int, max_influenc
         report.meshes.append(MeshReport(name, triangles, vertices, len(mesh["primitives"]),
                                         index in skinned_meshes, worst, lod, density))
 
+    drawn = [report.meshes[n["mesh"]] for n in gltf.get("nodes", []) if "mesh" in n]
+    report.drawn_triangles, report.draws = sum(m.triangles for m in drawn), sum(m.materials for m in drawn)
     if report.triangles > max_triangles:
         bad(f"{report.triangles} triangles in the most detailed mesh; the budget is {max_triangles}")
 
